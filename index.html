@@ -1,0 +1,2237 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ÖGS Aufnahme-Tool</title>
+<style>
+  :root{
+    --bg:#13131c; --panel:#1c1c28; --line:#2e2e3f;
+    --text:#e8e8f0; --dim:#9898ad;
+    --acc:#7c5cf0; --ok:#1fb876; --warn:#e8750a; --bad:#e04444;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+       font-family:system-ui,'Segoe UI',sans-serif;font-size:15px}
+  header{padding:18px 24px;border-bottom:1px solid var(--line);
+         display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+  h1{font-size:19px;margin:0;font-weight:700}
+  .sub{color:var(--dim);font-size:13px}
+  main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;
+       padding:20px 24px;max-width:1500px}
+  @media(max-width:900px){main{grid-template-columns:1fr}}
+
+  .stage{position:relative;background:#000;border-radius:12px;overflow:hidden;
+         border:1px solid var(--line);aspect-ratio:4/3}
+  video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+  video{transform:scaleX(-1)}
+  canvas{transform:scaleX(-1)}
+
+  #overlayMsg{position:absolute;inset:0;display:flex;align-items:center;
+    justify-content:center;flex-direction:column;gap:8px;
+    font-size:92px;font-weight:800;color:#fff;text-shadow:0 4px 24px #000;
+    pointer-events:none;background:rgba(0,0,0,.35);opacity:0;transition:opacity .15s}
+  #overlayMsg.on{opacity:1}
+  #overlayMsg small{font-size:19px;font-weight:600;letter-spacing:.5px}
+
+  .panel{background:var(--panel);border:1px solid var(--line);
+         border-radius:12px;padding:16px;margin-bottom:14px}
+  .panel h2{font-size:12px;letter-spacing:1.2px;text-transform:uppercase;
+            color:var(--dim);margin:0 0 12px}
+  label{display:block;font-size:13px;color:var(--dim);margin:10px 0 5px}
+  input[type=text],input[type=number],select{
+    width:100%;padding:9px 11px;border-radius:7px;border:1px solid var(--line);
+    background:#13131c;color:var(--text);font-size:15px;font-family:inherit}
+  input[type=text]{text-transform:uppercase;letter-spacing:1px;font-weight:600}
+  .row{display:flex;gap:10px}
+  .row>*{flex:1}
+  button{width:100%;padding:12px;border:0;border-radius:8px;cursor:pointer;
+         font-size:15px;font-weight:700;font-family:inherit;margin-top:12px}
+  .primary{background:var(--acc);color:#fff}
+  .primary:disabled{background:#3a3a52;color:#777;cursor:not-allowed}
+  .ghost{background:transparent;color:var(--text);border:1px solid var(--line)}
+  .klein{background:transparent;color:var(--dim);border:1px solid var(--line);
+         font-size:13px;font-weight:600;padding:8px;margin-top:8px}
+  .klein:hover{color:var(--text)}
+  .danger{background:transparent;color:var(--bad);border:1px solid #5a2a2a}
+
+  .chk{display:flex;align-items:center;gap:8px;margin:8px 0;
+       font-size:14px;color:var(--text)}
+  .chk input{width:16px;height:16px;accent-color:var(--acc)}
+
+  .stat{display:flex;justify-content:space-between;padding:6px 0;
+        font-size:13px;border-bottom:1px solid var(--line)}
+  .stat:last-child{border:0}
+  .stat b{font-variant-numeric:tabular-nums}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;
+       margin-right:7px;vertical-align:middle}
+
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th{text-align:left;color:var(--dim);font-weight:600;padding:5px 4px;
+     border-bottom:1px solid var(--line)}
+  td{padding:6px 4px;border-bottom:1px solid #26263a;
+     font-variant-numeric:tabular-nums}
+  tbody tr:hover{background:#22222e}
+  .del,.vdel{color:var(--bad);cursor:pointer;font-weight:700}
+  .empty{color:var(--dim);font-size:13px;padding:14px 0;text-align:center}
+  .hint{color:var(--dim);font-size:12px;line-height:1.5;margin-top:10px}
+  kbd{background:#2a2a3c;border:1px solid var(--line);border-radius:4px;
+      padding:1px 6px;font-size:12px;font-family:inherit}
+
+  /* Live-Zahlenwerte der Landmarks */
+  .werte{margin-top:8px}
+  .werte td{font-size:14px}
+  .werte .num{text-align:right;width:6em;
+              font-family:ui-monospace,Consolas,'Courier New',monospace}
+  .werte .col{color:var(--dim);font-family:ui-monospace,Consolas,monospace;font-size:12px}
+  .werte tr.fehlt td{color:var(--dim)}
+
+  /* Slot-Anzeige: welcher CSV-Spaltenblock gerade Daten bekommt.
+     Bewusst gross, damit man es aus Armlaenge vom Bildschirm ablesen kann. */
+  .slots{display:flex;gap:12px;margin-bottom:14px}
+  .slot{flex:1;border:1px solid var(--line);border-radius:9px;
+        padding:11px 13px;background:#13131c;transition:border-color .12s}
+  .slot .sname{font-family:ui-monospace,Consolas,monospace;font-size:13px;
+               color:var(--dim);letter-spacing:.5px}
+  .slot .szustand{font-size:21px;font-weight:800;margin-top:3px;color:var(--dim)}
+  .slot .sspalten{font-size:11px;color:var(--dim);margin-top:3px;
+                  font-family:ui-monospace,Consolas,monospace}
+  .slot.belegt{border-color:var(--ok);background:#13211c}
+  .slot.belegt .szustand{color:var(--ok)}
+
+  /* Diagnose: Rechenzeit je Modell, Delegate, Grafikkarte */
+  .diag{font-size:12px}
+  .diag .zeile{display:flex;justify-content:space-between;gap:10px;padding:5px 0;
+               border-bottom:1px solid var(--line)}
+  .diag .zeile:last-of-type{border:0}
+  .diag b{font-variant-numeric:tabular-nums;
+          font-family:ui-monospace,Consolas,monospace}
+  .gpu{word-break:break-word;color:var(--dim);font-size:11px;
+       line-height:1.45;margin-top:8px}
+  .warnbox{border:1px solid var(--warn);background:#2a1b0c;color:#ffcb8a;
+           border-radius:8px;padding:9px 11px;font-size:12px;
+           line-height:1.5;margin-top:10px}
+  .warnbox.schlimm{border-color:var(--bad);background:#2a1212;color:#ffb0b0}
+  #vFps.langsam{color:var(--bad)}
+  #vFps.okay{color:var(--ok)}
+
+  /* Moduswahl: Vorlagen aufnehmen oder erkennen */
+  .modus{display:flex;gap:0;margin-bottom:14px;border:1px solid var(--line);
+         border-radius:9px;overflow:hidden}
+  .modus button{flex:1;margin:0;border-radius:0;padding:11px 8px;
+                background:transparent;color:var(--dim);font-size:14px}
+  .modus button.aktiv{background:var(--acc);color:#fff}
+  .modus button:not(.aktiv):hover{background:#22222e;color:var(--text)}
+
+  /* Ergebnis der Erkennung */
+  .treffer{text-align:center;padding:22px 16px}
+  .treffer .wort{font-size:46px;font-weight:800;letter-spacing:1px;
+                 line-height:1.1;word-break:break-word}
+  .treffer .proz{font-size:30px;font-weight:800;margin-top:4px}
+  .treffer.gut .wort,.treffer.gut .proz{color:var(--ok)}
+  .treffer.schwach .wort,.treffer.schwach .proz{color:var(--warn)}
+  .treffer.nix .wort{color:var(--bad);font-size:34px}
+  .treffer .rest{color:var(--dim);font-size:14px;margin-top:12px;line-height:1.7}
+  .treffer .rest b{font-variant-numeric:tabular-nums;color:var(--text)}
+  .treffer .leer{color:var(--dim);font-size:14px}
+
+  /* Vorlagenliste */
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+  .chip{background:#22222e;border:1px solid var(--line);border-radius:20px;
+        padding:3px 11px;font-size:12px;font-weight:600}
+  .chip b{color:var(--acc)}
+  .vorlTab{max-height:190px;overflow-y:auto}
+  .vorlTab td{font-size:12px;padding:4px}
+
+  /* Videoimport */
+  .ablage{border:2px dashed var(--line);border-radius:10px;padding:20px 14px;
+          text-align:center;color:var(--dim);font-size:13px;cursor:pointer;
+          transition:border-color .12s,background .12s;line-height:1.6}
+  .ablage:hover{border-color:var(--acc);color:var(--text)}
+  .ablage.drueber{border-color:var(--acc);background:#1e1a33;color:var(--text)}
+  .ablage b{display:block;font-size:15px;color:var(--text);margin-bottom:4px}
+
+  .balken{height:9px;background:#13131c;border:1px solid var(--line);
+          border-radius:5px;overflow:hidden;margin:8px 0}
+  .balken i{display:block;height:100%;background:var(--acc);width:0;
+            transition:width .15s}
+  .fortschritt{font-size:13px;line-height:1.6}
+  .fortschritt .datei{font-family:ui-monospace,Consolas,monospace;font-size:12px;
+                      color:var(--dim);word-break:break-all}
+  .uebersprungen{max-height:150px;overflow-y:auto;margin-top:8px;font-size:12px}
+  .uebersprungen div{padding:3px 0;border-bottom:1px solid #26263a;color:var(--dim)}
+  .uebersprungen b{color:var(--warn);font-family:ui-monospace,Consolas,monospace}
+
+  /* Pruefliste fuer zurueckgelesene Exportdateien */
+  .pruefliste{margin-top:10px;font-size:12px;line-height:1.5}
+  .pruefliste div{display:flex;gap:8px;padding:5px 0;
+                  border-bottom:1px solid #26263a;align-items:flex-start}
+  .pruefliste div:last-child{border:0}
+  .pruefliste .zeichen{flex:0 0 14px;font-weight:800;text-align:center}
+  .pruefliste .ja .zeichen{color:var(--ok)}
+  .pruefliste .nein .zeichen{color:var(--bad)}
+  .pruefliste .nein{color:#ffb0b0}
+  .dateiende{margin-top:8px;font-size:11px}
+  .dateiende code{display:block;margin-top:4px;padding:6px 8px;
+                  background:#13131c;border:1px solid var(--line);
+                  border-radius:6px;word-break:break-all;
+                  font-family:ui-monospace,Consolas,monospace;color:var(--warn)}
+
+  /* ------------------------------------------------------------------
+     Handy-Ansicht. Nur Darstellung, am Aufbau der Seite aendert sich
+     nichts: die beiden Spalten werden per display:contents aufgeloest,
+     danach lassen sich die Bloecke einzeln sortieren.
+     Reihenfolge am Handy: Kamerabild, Aufnahmeknopf, Erkennung, Rest.
+     ------------------------------------------------------------------ */
+  html,body{max-width:100%;overflow-x:hidden}
+
+  @media (max-width:700px){
+    header{padding:12px 14px;gap:4px}
+    h1{font-size:17px}
+    .sub{font-size:12px}
+
+    main{display:flex;flex-direction:column;gap:12px;padding:12px 14px}
+    main>div,main>aside{display:contents}
+
+    .stage{order:1}
+    aside>.panel:first-child{order:2}   /* Modus und Aufnahme */
+    #trefferPanel{order:3}
+    main>div>.panel{order:4}            /* Zahlenwerte, Aufgezeichnet */
+    aside>.panel{order:5}               /* Import, Vorlagen, Status, Export */
+
+    /* Die Panels tragen feste Abstaende als inline-style, die hier weg muessen */
+    .panel{margin:0!important;padding:13px}
+
+    /* Daumengerechte Flaechen */
+    button{padding:15px;font-size:16px}
+    .klein{padding:12px;font-size:14px}
+    .modus button{padding:14px 6px;font-size:13px}
+    input[type=text],input[type=number],select{padding:12px;font-size:16px}
+    .del,.vdel{padding:10px 14px;font-size:18px}
+    .chk input{width:20px;height:20px}
+    .ablage{padding:26px 14px}
+
+    /* Overlay an das kleinere Bild anpassen */
+    #overlayMsg{font-size:56px}
+    #overlayMsg small{font-size:15px}
+
+    /* Tabellen sollen in die Breite passen, statt die Seite zu dehnen */
+    table{font-size:11px}
+    .werte td{font-size:12px}
+    .werte .num{width:4.2em}
+    .werte .col{font-size:10px}
+    th{padding:4px 2px}
+    td{padding:5px 2px}
+
+    .treffer{padding:16px 10px}
+    .treffer .wort{font-size:34px}
+    .treffer .proz{font-size:24px}
+    .treffer.nix .wort{font-size:26px}
+    .slot .szustand{font-size:18px}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>ÖGS Aufnahme-Tool</h1>
+  <span class="sub">Version 1.1 &middot; Hände + Körper + Gesicht &middot; Diplomarbeit Gebärdensprach-App</span>
+</header>
+
+<main>
+  <div>
+    <div class="stage">
+      <video id="cam" playsinline muted></video>
+      <!-- verstecktes Element, in das die hochgeladenen Videos geladen werden -->
+      <!-- nicht display:none: ein ausgeblendetes Video dekodiert in manchen
+           Browsern keine Bilder mehr, und dann liest MediaPipe schwarz -->
+      <video id="impVid" playsinline muted preload="auto"
+             style="position:absolute;left:0;top:0;width:2px;height:2px;
+                    opacity:0;pointer-events:none;z-index:-1"></video>
+      <canvas id="draw"></canvas>
+      <div id="overlayMsg"></div>
+    </div>
+    <div class="panel" id="trefferPanel" style="margin-top:14px;display:none">
+      <h2>Erkennung</h2>
+      <div class="treffer" id="treffer">
+        <div class="leer">Noch nichts erkannt. Leertaste drücken und gebärden.</div>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-top:14px">
+      <h2>Landmarks live &middot; Zahlenwerte</h2>
+      <div class="slots">
+        <div class="slot" id="slotLh">
+          <div class="sname">Slot "lh"</div>
+          <div class="szustand">leer</div>
+          <div class="sspalten">lh0_x … lh20_z</div>
+        </div>
+        <div class="slot" id="slotRh">
+          <div class="sname">Slot "rh"</div>
+          <div class="szustand">leer</div>
+          <div class="sspalten">rh0_x … rh20_z</div>
+        </div>
+      </div>
+      <div class="stat"><span>Erkannte Hände</span><b id="wAnz">–</b></div>
+      <table class="werte">
+        <thead><tr><th>Punkt</th><th>CSV-Spalte</th>
+          <th class="num">x</th><th class="num">y</th><th class="num">z</th></tr></thead>
+        <tbody id="werte"></tbody>
+      </table>
+      <div class="hint">
+        <b>Links/rechts prüfen:</b> nur <em>eine</em> Hand ins Bild halten und
+        schauen, welcher Slot oben grün wird. Der Slot ist der Spaltenblock in
+        der CSV, nicht die Seite im Kamerabild.<br>
+        Das sind dieselben Werte, die in die CSV geschrieben werden. x und y sind
+        auf das Kamerabild normiert (0 bis 1, Ursprung links oben im
+        <em>ungespiegelten</em> Bild – am Bildschirm ist x also gespiegelt),
+        z ist die relative Tiefe. Die Anzeige wird 5× pro Sekunde aktualisiert,
+        aufgenommen wird trotzdem jeder Frame.<br>
+        <b>Verdeckte Punkte:</b> Das Körpermodell liefert auch für verdeckte
+        Stellen Koordinaten — hältst du die Nase zu, wird sie trotzdem
+        ausgegeben. Das ist kein Fehler: BlazePose schätzt die Lage des ganzen
+        Skeletts und markiert die Sicherheit nur über <kbd>visibility</kbd>.
+        Punkte unter 0,5 werden im Bild nicht gezeichnet, stehen aber mit
+        ihrem geschätzten Wert in der CSV.
+      </div>
+    </div>
+    <div class="panel">
+      <h2>Aufgezeichnet</h2>
+      <table>
+        <thead><tr><th>Glosse</th><th>Nr.</th><th>Dauer</th><th>Frames</th>
+          <th>fps</th><th></th></tr></thead>
+        <tbody id="list"></tbody>
+      </table>
+      <div class="empty" id="emptyNote">Noch keine Aufnahmen.</div>
+    </div>
+  </div>
+
+  <aside>
+    <div class="panel">
+      <h2>Modus</h2>
+      <div class="modus">
+        <button id="modusVorlage" class="aktiv">Vorlagen aufnehmen</button>
+        <button id="modusErkennen">Erkennen</button>
+      </div>
+      <div id="glosseFeld">
+        <label for="glosse">Glosse (Großbuchstaben)</label>
+        <input type="text" id="glosse" placeholder="DANKE" autocomplete="off">
+      </div>
+      <div class="row">
+        <div>
+          <label for="dauer">Dauer (Sekunden)</label>
+          <input type="number" id="dauer" value="2.0" min="0.5" max="10" step="0.5">
+        </div>
+        <div>
+          <label for="delay">Countdown (s)</label>
+          <input type="number" id="delay" value="3" min="0" max="10">
+        </div>
+      </div>
+      <label for="lizenz">Lizenz / Quellenangabe</label>
+      <input type="text" id="lizenz" placeholder="z. B. equalizent ST GmbH / Hands Up, CC BY-SA"
+             autocomplete="off" style="text-transform:none;letter-spacing:0;font-weight:400">
+      <div class="hint" style="margin-top:6px">
+        Wird in jede Aufnahme geschrieben — live wie importiert — und
+        erscheint in CSV, Tensor-Export und Vorlagen. Bei CC-BY-SA-Material
+        ist die Namensnennung Pflicht.
+      </div>
+      <button class="primary" id="rec" disabled>Aufnahme starten</button>
+      <div class="hint" id="modusHint">
+        Leertaste startet ebenfalls. Aufgenommen wird nach <b>Zeit</b>, nicht
+        nach Frameanzahl — wie viele Frames dabei anfallen, hängt vom Rechner
+        ab und wird mitgeschrieben.
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Videos importieren</h2>
+      <div class="ablage" id="ablage">
+        <b>Videos hierher ziehen</b>
+        oder klicken zum Auswählen.<br>
+        Die Glosse kommt aus dem Dateinamen:<br>
+        <kbd>HALLO_001.mp4</kbd> → <kbd>HALLO</kbd>
+      </div>
+      <input type="file" id="dateien" accept="video/*" multiple style="display:none">
+
+      <div id="importLauf" style="display:none">
+        <div class="fortschritt">
+          <div id="importZeile">–</div>
+          <div class="datei" id="importDatei">–</div>
+        </div>
+        <div class="balken"><i id="importBalken"></i></div>
+        <button class="danger" id="importStop">Abbrechen</button>
+      </div>
+
+      <div id="importErgebnis"></div>
+
+      <label for="abtast">Abtastrate (Bilder je Sekunde)</label>
+      <input type="number" id="abtast" value="30" min="5" max="60" step="5">
+      <div class="hint">
+        Wie dicht das Video abgetastet wird. Höher heißt genauer und langsamer.
+        Jede Aufnahme wird danach ohnehin auf 30 Frames umgerechnet, 30 ist
+        also reichlich. Höchstens 150 Bilder je Video.
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Vorlagen</h2>
+      <div class="chips" id="vorlChips"></div>
+      <div class="vorlTab">
+        <table>
+          <thead><tr><th>Glosse</th><th>Nr.</th><th>Aufgenommen</th><th></th></tr></thead>
+          <tbody id="vorlListe"></tbody>
+        </table>
+      </div>
+      <div class="empty" id="vorlLeer">Noch keine Vorlagen.</div>
+      <div class="stat" style="margin-top:8px"><span>Speicher belegt</span>
+        <b id="vorlSpeicher">0 KB</b></div>
+      <div id="vorlWarn"></div>
+      <label for="empf">Empfindlichkeit</label>
+      <input type="number" id="empf" value="0.15" min="0.01" max="3" step="0.01">
+      <button class="klein" id="kalib">Aus Vorlagen berechnen</button>
+      <div class="diag" id="kalibInfo" style="margin-top:10px"></div>
+      <div class="hint" style="margin-top:6px">
+        Rechnet den Abstand in Prozent um. Kleinerer Wert = strenger. Der
+        Startwert ist geraten. Sobald von mindestens zwei Glossen je zwei
+        Vorlagen da sind, misst der Knopf die tatsächlichen Abstände und
+        setzt den Wert so, dass die 60-%-Grenze genau dazwischen liegt.
+      </div>
+      <button class="klein" id="vorlExport">Alle Vorlagen als JSON exportieren</button>
+      <button class="danger" id="vorlClear">Alle Vorlagen löschen</button>
+      <div class="hint">
+        Vorlagen überleben einen Neustart (im Browser gespeichert). Sie
+        enthalten nur die umgerechnete Vergleichsform, nicht die Rohdaten —
+        für die CSV bleibt der Export oben zuständig.
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Status</h2>
+      <div class="stat"><span><span class="dot" id="dHand"></span>Hände</span><b id="vHand">–</b></div>
+      <div class="stat"><span><span class="dot" id="dPose"></span>Körper</span><b id="vPose">–</b></div>
+      <div class="stat"><span><span class="dot" id="dFace"></span>Gesicht</span><b id="vFace">–</b></div>
+      <div class="stat"><span>Bildrate</span><b id="vFps">–</b></div>
+      <div class="stat"><span>Aufnahmen gesamt</span><b id="vCount">0</b></div>
+      <div id="fpsWarn"></div>
+      <div class="chk" style="margin-top:12px">
+        <input type="checkbox" id="usePose" checked><label for="usePose"
+          style="margin:0;color:var(--text)">Körperpunkte mitaufnehmen</label>
+      </div>
+      <div class="chk">
+        <input type="checkbox" id="useFace" checked><label for="useFace"
+          style="margin:0;color:var(--text)">Gesichtspunkte mitaufnehmen</label>
+      </div>
+      <div id="faceWarn"></div>
+    </div>
+
+    <div class="panel">
+      <h2>Leistung &middot; Messung</h2>
+      <div class="diag">
+        <div class="zeile"><span>Hände</span><b id="tHand">– ms</b></div>
+        <div class="zeile"><span>Körper</span><b id="tPose">– ms</b></div>
+        <div class="zeile"><span>Gesicht</span><b id="tFace">– ms</b></div>
+        <div class="zeile"><span>Summe je Frame</span><b id="tSum">– ms</b></div>
+      </div>
+
+      <label for="aufloesung">Kameraauflösung</label>
+      <select id="aufloesung">
+        <option value="1280x720" selected>1280 × 720</option>
+        <option value="640x480">640 × 480</option>
+        <option value="320x240">320 × 240</option>
+      </select>
+
+      <label for="faceTakt">Gesicht berechnen</label>
+      <select id="faceTakt">
+        <option value="1" selected>jeden Frame</option>
+        <option value="2">jeden 2. Frame</option>
+        <option value="3">jeden 3. Frame</option>
+        <option value="5">jeden 5. Frame</option>
+      </select>
+      <div class="hint">
+        Bei „jeden n. Frame“ stehen in den übersprungenen Frames die
+        Gesichtswerte des letzten berechneten Frames — in der CSV wiederholen
+        sie sich dort. Für Mimik reicht das, sie ändert sich langsamer als
+        die Hände.
+      </div>
+
+      <div class="diag" style="margin-top:12px">
+        <div class="zeile"><span>Auflösung tatsächlich</span><b id="vAufl">–</b></div>
+        <div class="zeile"><span>Kamera liefert</span><b id="vKamFps">–</b></div>
+        <div class="zeile"><span>Delegate Hände</span><b id="dlHand">–</b></div>
+        <div class="zeile"><span>Delegate Körper</span><b id="dlPose">–</b></div>
+        <div class="zeile"><span>Delegate Gesicht</span><b id="dlFace">–</b></div>
+      </div>
+      <div id="kamWarn"></div>
+      <div class="gpu" id="gpuInfo">Grafik wird geprüft …</div>
+      <div id="gpuWarn"></div>
+    </div>
+
+    <div class="panel">
+      <h2>Export</h2>
+      <div class="stat"><span>Geschätzte Dateigröße</span><b id="vGroesse">0 KB</b></div>
+      <div id="groesseWarn"></div>
+      <button class="ghost" id="save">Alles als CSV speichern</button>
+      <button class="klein" id="saveExcel">Für Excel speichern (nur zum Draufschauen)</button>
+      <button class="ghost" id="saveTensor" style="margin-top:14px">Export für Modell</button>
+      <button class="klein" id="saveTensorAlle">Alle als eine JSON</button>
+      <button class="klein" id="pruefDatei">Export prüfen</button>
+      <input type="file" id="pruefEingabe" accept=".json,application/json"
+             style="display:none">
+      <div id="pruefErgebnis"></div>
+      <div id="pruefDetail"></div>
+      <div class="hint" style="margin-top:6px">
+        Tensorformat <kbd>[1, 30, 179]</kbd> float32 für das Modell — eine
+        Datei je Aufnahme (<kbd>GLOSSE_001.json</kbd>) oder alles in einer.
+        Ohne Gesichtspunkte. Jeder Export wird geprüft, das Ergebnis steht in
+        der Browser-Konsole (<kbd>F12</kbd>).
+      </div>
+      <div id="tensorInfo"></div>
+      <button class="danger" id="clear" style="margin-top:14px">Alle Aufnahmen löschen</button>
+      <div class="hint">
+        <b>CSV speichern</b> ist das Hauptformat fürs Training: Komma als
+        Trenner, Punkt als Dezimalzeichen. <b>Für Excel</b> nimmt Semikolon
+        und Dezimalkomma und hängt <kbd>_excel</kbd> an den Dateinamen —
+        diese Datei nie ins Training geben.<br><br>
+        <b>1.667 Spalten:</b> 8 Metaspalten (<kbd>aufnahme</kbd>
+        <kbd>glosse</kbd> <kbd>frame</kbd> <kbd>t_ms</kbd>
+        <kbd>fps_gemessen</kbd> <kbd>dauer_sek</kbd> <kbd>quelle</kbd>
+        <kbd>lizenz</kbd>), danach 126 Handpunkte
+        (<kbd>lh</kbd>, <kbd>rh</kbd>), 99 Körperpunkte (<kbd>po</kbd>) und
+        1.434 Gesichtspunkte (<kbd>fa</kbd>), jeweils x, y, z auf
+        4 Nachkommastellen.<br><br>
+        <b>Weiterverarbeitung:</b> Die Aufnahmen haben je nach Rechner
+        unterschiedlich viele Frames. Das Python-Skript rechnet sie später
+        anhand von <kbd>t_ms</kbd> auf eine feste Framezahl um
+        (Interpolation auf der Zeitachse). Dadurch sind Aufnahmen von
+        schnellen und langsamen Rechnern vergleichbar, und erst dort entsteht
+        die Matrix [60 × 225] aus Schritt 4.
+      </div>
+    </div>
+  </aside>
+</main>
+
+<script type="module">
+import { HandLandmarker, PoseLandmarker, FaceLandmarker, FilesetResolver }
+  from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+
+const $ = id => document.getElementById(id);
+const video = $('cam'), canvas = $('draw'), ctx = canvas.getContext('2d');
+
+const HAND_PTS = 21, POSE_PTS = 33, FACE_PTS = 478;
+// Wo die Bloecke in einem Rohframe beginnen (siehe flach() weiter unten).
+// Beide Exportformate und der Vorlagenvergleich lesen darueber.
+const P_LH = 0, P_RH = HAND_PTS * 3, P_PO = HAND_PTS * 3 * 2;
+const SCHULTER_MIN = 0.02;      // darunter ist die Schulterbreite unbrauchbar
+// Verbindungen zwischen den Handpunkten, nur fuer die Darstellung
+const HAND_LINKS = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],
+  [5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],
+  [13,17],[17,18],[18,19],[19,20],[0,17]];
+
+let handLm = null, poseLm = null, faceLm = null;
+let recording = false, buffer = [], stempel = [], recStart = -1;
+let batchLaeuft = false;        // waehrend des Videoimports ruht die Live-Schleife
+const aufnahmen = [];           // {glosse, nr, frames:[...]}
+const zaehler = {};             // Glosse -> Anzahl
+
+// Punkte, die als Zahlen angezeigt werden.
+// quelle: 0 = linke Hand, 1 = rechte Hand, "po" = Koerper, "ge" = Gesicht
+const WERTE = [
+  { name: "Handgelenk links",         spalte: "lh0", quelle: 0,    idx: 0 },
+  { name: "Zeigefingerspitze links",  spalte: "lh8", quelle: 0,    idx: 8 },
+  { name: "Handgelenk rechts",        spalte: "rh0", quelle: 1,    idx: 0 },
+  { name: "Zeigefingerspitze rechts", spalte: "rh8", quelle: 1,    idx: 8 },
+  { name: "Nase (Körper)",            spalte: "po0", quelle: "po", idx: 0 },
+  { name: "Nasenspitze (Gesicht)",    spalte: "–",   quelle: "ge", idx: 1 }
+];
+const WERTE_INTERVALL = 200;    // ms zwischen zwei Aktualisierungen der Zahlen
+
+// Tabellenzeilen einmal anlegen, spaeter nur noch die Texte austauschen
+WERTE.forEach(w => {
+  const tr = document.createElement('tr');
+  tr.className = "fehlt";
+  tr.innerHTML = `<td>${w.name}</td><td class="col">${w.spalte}</td>
+    <td class="num">–</td><td class="num">–</td><td class="num">–</td>`;
+  $('werte').appendChild(tr);
+  w.tr = tr;
+  w.zellen = tr.querySelectorAll('.num');
+});
+
+// ---------------------------------------------------------- Grafikkarte pruefen
+// MediaPipe verraet nicht, ob der GPU-Delegate am Ende wirklich auf der
+// Grafikkarte rechnet. Was wir pruefen koennen: ob der Browser ueberhaupt
+// echte Hardware benutzt. Namen wie SwiftShader oder llvmpipe bedeuten,
+// dass alles in Software laeuft - dann ist "GPU" nur ein Etikett.
+function grafikPruefen() {
+  let name = "unbekannt", software = false, keinWebGL = false;
+  try {
+    const c = document.createElement('canvas');
+    const gl = c.getContext('webgl2') || c.getContext('webgl');
+    if (!gl) { keinWebGL = true; name = "kein WebGL verfügbar"; }
+    else {
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      name = (ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)
+                  : gl.getParameter(gl.RENDERER)) || "unbekannt";
+      software = /swiftshader|llvmpipe|software|basic render|microsoft basic/i.test(name);
+    }
+  } catch (err) { name = "Prüfung fehlgeschlagen"; }
+
+  $('gpuInfo').textContent = "Grafik: " + name;
+  if (keinWebGL || software) {
+    $('gpuWarn').innerHTML = `<div class="warnbox schlimm">
+      <b>Alles rechnet in Software.</b> Der GPU-Delegate läuft ins Leere.
+      Im Browser unter Einstellungen die Hardwarebeschleunigung einschalten
+      und neu starten. In Chrome zeigt <kbd>chrome://gpu</kbd> die Ursache.</div>`;
+  }
+  return { name, software: software || keinWebGL };
+}
+
+// ---------------------------------------------------------- Setup
+let vision = null;
+const delegates = { hand: "–", pose: "–", face: "–" };
+
+// Laedt ein Modell mit GPU und faellt bei einem Fehler sichtbar auf CPU zurueck,
+// damit ein stiller Fallback nicht als Raetsel in der Bildrate endet.
+async function ladeModell(schluessel, Klasse, optionen) {
+  for (const del of ["GPU", "CPU"]) {
+    try {
+      const m = await Klasse.createFromOptions(vision, {
+        ...optionen,
+        baseOptions: { ...optionen.baseOptions, delegate: del }
+      });
+      delegates[schluessel] = del;
+      return m;
+    } catch (err) {
+      console.warn(`${schluessel}: Delegate ${del} fehlgeschlagen`, err);
+    }
+  }
+  delegates[schluessel] = "Fehler";
+  return null;
+}
+
+// Kamera starten oder mit anderer Aufloesung neu starten
+let stream = null;
+async function starteKamera() {
+  const [w, h] = $('aufloesung').value.split('x').map(Number);
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = await navigator.mediaDevices.getUserMedia({
+    video: { width: { ideal: w }, height: { ideal: h },
+             frameRate: { ideal: 30, min: 15 }, facingMode: "user" } });
+  video.srcObject = stream;
+  await video.play();
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  lastVideoTime = -1;
+  fpsWin.length = 0;
+  for (const k in zeiten) zeiten[k] = 0;   // Messwerte nach Umschalten verwerfen
+
+  // Was die Kamera wirklich liefert, nicht was wir angefragt haben.
+  // Die Bildrate der Kamera ist die Obergrenze - liefert sie nur 10 Bilder,
+  // nuetzt kein schnelleres Modell etwas.
+  const s = stream.getVideoTracks()[0]?.getSettings?.() || {};
+  $('vAufl').textContent = video.videoWidth + " × " + video.videoHeight;
+  $('vKamFps').textContent = s.frameRate ? Math.round(s.frameRate) + " fps" : "unbekannt";
+  $('vKamFps').className = (s.frameRate && s.frameRate < 25) ? "langsam" : "";
+  $('kamWarn').innerHTML = (s.frameRate && s.frameRate < 25)
+    ? `<div class="warnbox"><b>Die Kamera selbst liefert nur
+       ${Math.round(s.frameRate)} Bilder pro Sekunde.</b> Das ist die
+       Obergrenze — kein Modell kann daran etwas ändern. Häufigste Ursache:
+       zu wenig Licht, dann verlängert die Kamera automatisch die
+       Belichtungszeit. Mehr Licht ins Zimmer und neu starten.</div>`
+    : "";
+}
+
+async function init() {
+  melde("…", "Grafik wird geprüft");
+  grafikPruefen();
+
+  melde("…", "Modelle werden geladen");
+  vision = await FilesetResolver.forVisionTasks(
+    "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+
+  handLm = await ladeModell('hand', HandLandmarker, {
+    baseOptions: {
+      modelAssetPath: "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task" },
+    runningMode: "VIDEO", numHands: 2,
+    // Hoehere Schwellen: verhindert, dass aus einer senkrecht gehaltenen Hand
+    // zwei erkannt werden
+    minHandDetectionConfidence: 0.6,
+    minHandPresenceConfidence: 0.6,
+    minTrackingConfidence: 0.6
+  });
+  if (!handLm) throw new Error("Handmodell konnte nicht geladen werden");
+
+  poseLm = await ladeModell('pose', PoseLandmarker, {
+    baseOptions: {
+      modelAssetPath: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task" },
+    runningMode: "VIDEO", numPoses: 1
+  });
+
+  // Gesicht ist optional: Wenn das Modell nicht laedt, laeuft der Rest trotzdem
+  faceLm = await ladeModell('face', FaceLandmarker, {
+    baseOptions: {
+      modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task" },
+    runningMode: "VIDEO", numFaces: 1
+  });
+  if (!faceLm) { $('useFace').checked = false; $('useFace').disabled = true; }
+
+  $('dlHand').textContent = delegates.hand;
+  $('dlPose').textContent = delegates.pose;
+  $('dlFace').textContent = delegates.face;
+  faceWarnung();
+
+  melde("…", "Kamera wird gestartet");
+  await starteKamera();
+
+  versteck();
+  $('rec').disabled = false;
+  requestAnimationFrame(loop);
+}
+
+// ---------------------------------------------------------- Hauptschleife
+let lastVideoTime = -1, fpsWin = [], lastWerte = 0;
+let frameNr = 0, letztesGesicht = null, fpsWarnStand = null;
+
+// Geglaettete Rechenzeiten je Modell in ms (gleitender Mittelwert)
+const zeiten = { hand: 0, pose: 0, face: 0 };
+function miss(schluessel, fn) {
+  const t0 = performance.now();
+  const r = fn();
+  const dt = performance.now() - t0;
+  zeiten[schluessel] = zeiten[schluessel] ? zeiten[schluessel] * .9 + dt * .1 : dt;
+  return r;
+}
+
+// MediaPipe verlangt im VIDEO-Modus streng steigende Zeitstempel - je
+// Landmarker einen durchgehenden Strom. Live kommt performance.now(), beim
+// Videoimport die Position im Video, die bei 0 beginnt. Beides muss durch
+// denselben Zaehler, sonst bricht der zweite Aufruf ab.
+let letzterTs = 0;
+const monoTs = wunsch => (letzterTs = Math.max(letzterTs + 1, Math.round(wunsch)));
+
+function loop() {
+  requestAnimationFrame(loop);
+  if (batchLaeuft) return;          // waehrend des Videoimports pausiert die Kamera
+  if (video.readyState < 2) return;
+  // Nur neue Kamerabilder verarbeiten. Der Bildschirm laeuft oft mit 60 Hz,
+  // die Kamera mit 30 fps - ohne diese Pruefung wuerde jedes Bild doppelt
+  // aufgenommen und 60 Frames waeren nur 1 statt 2 Sekunden.
+  if (video.currentTime === lastVideoTime) return;
+  lastVideoTime = video.currentTime;
+  const ts = performance.now();
+  frameNr++;
+
+  const mts = monoTs(ts);
+  const hRes = miss('hand', () => handLm.detectForVideo(video, mts));
+  const pRes = ($('usePose').checked && poseLm)
+    ? miss('pose', () => poseLm.detectForVideo(video, mts)) : null;
+
+  // Gesicht nur jeden n-ten Frame rechnen. Mimik aendert sich viel langsamer
+  // als Handbewegung, deshalb reicht ein groeberer Takt. Zwischen zwei
+  // Messungen wird der letzte Satz Punkte weiterverwendet.
+  const faceAn = faceLm && $('useFace').checked;
+  const takt = +$('faceTakt').value || 1;
+  let fRes = null, gesichtNeu = false;
+  if (faceAn && frameNr % takt === 0) {
+    fRes = miss('face', () => faceLm.detectForVideo(video, mts));
+    gesichtNeu = true;
+  }
+
+  // Haende nach links/rechts einsortieren, damit die Spalten immer gleich sind
+  const haende = [null, null];
+  if (hRes.landmarks) {
+    hRes.landmarks.forEach((lm, i) => {
+      const seite = hRes.handedness?.[i]?.[0]?.categoryName || "Right";
+      const slot = seite === "Left" ? 0 : 1;
+      if (!haende[slot]) haende[slot] = lm; else haende[1 - slot] = lm;
+    });
+  }
+  const koerper = pRes?.landmarks?.[0] || null;
+  if (gesichtNeu) letztesGesicht = fRes?.faceLandmarks?.[0] || null;
+  else if (!faceAn) letztesGesicht = null;
+  const gesicht = letztesGesicht;
+
+  zeichne(haende, koerper, gesicht);
+  if (ts - lastWerte >= WERTE_INTERVALL) {
+    lastWerte = ts;
+    zeigeWerte(haende, koerper, gesicht);
+    zeigeLeistung(faceAn, takt);
+  }
+
+  // Statusanzeige
+  const nHand = haende.filter(Boolean).length;
+  $('vHand').textContent = nHand + " erkannt";
+  $('dHand').style.background = nHand ? "var(--ok)" : "var(--bad)";
+  $('vPose').textContent = koerper ? "erkannt" : ($('usePose').checked ? "nein" : "aus");
+  $('dPose').style.background = koerper ? "var(--ok)"
+      : ($('usePose').checked ? "var(--bad)" : "#555");
+  $('vFace').textContent = gesicht ? "erkannt"
+      : (faceAn ? "nein" : (faceLm ? "aus" : "nicht verfügbar"));
+  $('dFace').style.background = gesicht ? "var(--ok)"
+      : (faceAn ? "var(--bad)" : "#555");
+
+  fpsWin.push(ts);
+  while (fpsWin.length && ts - fpsWin[0] > 1000) fpsWin.shift();
+  const fps = fpsWin.length;
+  $('vFps').textContent = fps + " fps";
+  $('vFps').className = fps >= 25 ? "okay" : (fps ? "langsam" : "");
+  // Warnung nur bei Zustandswechsel neu setzen, nicht in jedem Frame
+  const zuLangsam = fps > 0 && fps < 15;
+  if (zuLangsam !== fpsWarnStand) {
+    fpsWarnStand = zuLangsam;
+    $('fpsWarn').innerHTML = zuLangsam
+      ? `<div class="warnbox">Unter 15 fps — schnelle Gebärden werden ungenau
+         erfasst. Für langsame, deutliche Gebärden reicht es; schnelle
+         Fingerbewegungen besser bei besserer Bildrate aufnehmen.</div>`
+      : "";
+  }
+
+  if (recording) {
+    // Der erste aufgenommene Frame legt den Nullpunkt fest, damit t_ms bei 0
+    // beginnt und nicht bei der Verzoegerung zwischen Start und erstem Bild.
+    if (recStart < 0) recStart = ts;
+    const tRel = ts - recStart;
+    buffer.push(flach(haende, koerper, gesicht));
+    stempel.push(tRel);
+
+    const ziel = +$('dauer').value * 1000;
+    const rest = Math.max(0, ziel - tRel) / 1000;
+    melde(rest.toFixed(1) + " s", `Aufnahme läuft · ${buffer.length} Frames`);
+    if (tRel >= ziel) stoppe();
+  }
+}
+
+// ---------------------------------------------------------- Leistung
+// Zeigt, wohin die Rechenzeit geht. "Summe je Frame" rechnet das Gesicht
+// nur anteilig mit, weil es nur jeden n-ten Frame laeuft.
+function zeigeLeistung(faceAn, takt) {
+  const ms = v => v ? v.toFixed(1) + " ms" : "– ms";
+  $('tHand').textContent = ms(zeiten.hand);
+  $('tPose').textContent = $('usePose').checked ? ms(zeiten.pose) : "aus";
+  $('tFace').textContent = faceAn
+    ? ms(zeiten.face) + (takt > 1 ? ` (jeder ${takt}.)` : "")
+    : "aus";
+
+  const summe = zeiten.hand
+    + ($('usePose').checked ? zeiten.pose : 0)
+    + (faceAn ? zeiten.face / takt : 0);
+  $('tSum').textContent = summe ? summe.toFixed(1) + " ms  ≈ "
+    + Math.round(1000 / summe) + " fps möglich" : "– ms";
+}
+
+// ---------------------------------------------------------- Zahlenwerte
+function slotAn(el, belegt) {
+  el.classList.toggle('belegt', belegt);
+  el.querySelector('.szustand').textContent = belegt ? "belegt" : "leer";
+}
+
+// Zeigt die Koordinaten ausgewaehlter Punkte als x / y / z mit 3 Nachkommastellen.
+// Wird absichtlich nur alle WERTE_INTERVALL ms aufgerufen, damit man mitlesen kann.
+function zeigeWerte(haende, koerper, gesicht) {
+  const l = !!haende[0], r = !!haende[1];
+  $('wAnz').textContent = (l + r) + " von 2";
+
+  // Slot-Anzeige: zeigt, welcher Spaltenblock der CSV gerade Daten bekommt.
+  // Damit laesst sich die handedness-Zuordnung mit einer Hand nachmessen.
+  slotAn($('slotLh'), l);
+  slotAn($('slotRh'), r);
+
+  WERTE.forEach(w => {
+    const lm = w.quelle === "po" ? koerper
+             : w.quelle === "ge" ? gesicht
+             : haende[w.quelle];
+    const p = lm ? lm[w.idx] : null;
+    w.tr.className = p ? "" : "fehlt";
+    w.zellen[0].textContent = p ? p.x.toFixed(3) : "–";
+    w.zellen[1].textContent = p ? p.y.toFixed(3) : "–";
+    w.zellen[2].textContent = p ? p.z.toFixed(3) : "–";
+  });
+}
+
+// ---------------------------------------------------------- Zeichnen
+function zeichne(haende, koerper, gesicht) {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const W = canvas.width, H = canvas.height;
+
+  if (gesicht) {
+    // 478 kleine Punkte, als Rechtecke gezeichnet (schneller als Kreise)
+    ctx.fillStyle = "#5cc8f0";
+    gesicht.forEach(p => ctx.fillRect(p.x * W - 1, p.y * H - 1, 2, 2));
+  }
+
+  if (koerper) {
+    ctx.fillStyle = "#e8750a";
+    koerper.forEach(p => {
+      if ((p.visibility ?? 1) < 0.5) return;
+      ctx.beginPath(); ctx.arc(p.x * W, p.y * H, 4, 0, 7); ctx.fill();
+    });
+  }
+  const farben = ["#7c5cf0", "#1fb876"];
+  haende.forEach((lm, i) => {
+    if (!lm) return;
+    ctx.strokeStyle = farben[i]; ctx.lineWidth = 3;
+    HAND_LINKS.forEach(([a, b]) => {
+      ctx.beginPath();
+      ctx.moveTo(lm[a].x * W, lm[a].y * H);
+      ctx.lineTo(lm[b].x * W, lm[b].y * H);
+      ctx.stroke();
+    });
+    ctx.fillStyle = "#fff";
+    lm.forEach(p => { ctx.beginPath(); ctx.arc(p.x * W, p.y * H, 4.5, 0, 7); ctx.fill(); });
+  });
+}
+
+// ---------------------------------------------------------- Daten
+// Eine Zeile: 21*3 (linke Hand) + 21*3 (rechte Hand) + 33*3 (Koerper)
+//           + 478*3 (Gesicht) = 1.659 Werte
+// Nicht erkannte Koerperteile werden mit Nullen aufgefuellt, damit jede
+// Zeile gleich lang ist. Das Python-Skript erkennt sie daran.
+function flach(haende, koerper, gesicht) {
+  const z = [];
+  for (let h = 0; h < 2; h++) {
+    const lm = haende[h];
+    for (let i = 0; i < HAND_PTS; i++) {
+      if (lm) z.push(lm[i].x, lm[i].y, lm[i].z); else z.push(0, 0, 0);
+    }
+  }
+  for (let i = 0; i < POSE_PTS; i++) {
+    if (koerper) z.push(koerper[i].x, koerper[i].y, koerper[i].z);
+    else z.push(0, 0, 0);
+  }
+  for (let i = 0; i < FACE_PTS; i++) {
+    if (gesicht && gesicht[i]) z.push(gesicht[i].x, gesicht[i].y, gesicht[i].z);
+    else z.push(0, 0, 0);
+  }
+  return z;
+}
+
+// ---------------------------------------------------------- Aufnahme
+function melde(gross, klein) {
+  const o = $('overlayMsg');
+  o.innerHTML = gross + (klein ? `<small>${klein}</small>` : "");
+  o.classList.add('on');
+}
+const versteck = () => $('overlayMsg').classList.remove('on');
+
+async function starte() {
+  // Im Erkennungsmodus wird keine Glosse gebraucht - die soll ja herauskommen
+  if (modus === "vorlage" && !$('glosse').value.trim()) {
+    $('glosse').focus(); return;
+  }
+  // Knopf ist gesperrt, solange Modelle laden, der Countdown laeuft oder
+  // aufgenommen wird - dann darf auch die Leertaste nichts starten
+  if (recording || $('rec').disabled) return;
+
+  $('rec').disabled = true;
+  for (let s = +$('delay').value; s > 0; s--) {
+    melde(s, "gleich geht's los");
+    await new Promise(r => setTimeout(r, 1000));
+  }
+  buffer = [];
+  stempel = [];
+  recStart = -1;              // wird beim ersten Frame gesetzt
+  recording = true;
+}
+
+function stoppe() {
+  recording = false;
+
+  // Tatsaechliche Dauer = Zeitspanne vom ersten bis zum letzten Frame.
+  // Bildrate daraus: n Frames spannen n-1 Intervalle auf.
+  const n = stempel.length;
+  const dauer = n > 1 ? stempel[n - 1] / 1000 : 0;
+  const fps = dauer > 0 ? (n - 1) / dauer : 0;
+  const rohFrames = buffer, rohStempel = stempel;
+  buffer = []; stempel = [];
+  $('rec').disabled = false;
+
+  if (modus === "erkennen") {
+    const seq = aufFesteLaenge(rohFrames, rohStempel);
+    letzteErkennung = seq ? erkenne(seq) : { leer: false, kein: true };
+    zeigeTreffer(letzteErkennung);
+    versteck();
+    return;
+  }
+
+  // Vorlagenmodus: Rohdaten fuer die CSV behalten und zusaetzlich eine
+  // Vorlage fuer den Vergleich ablegen
+  const g = $('glosse').value.trim().toUpperCase();
+  zaehler[g] = (zaehler[g] || 0) + 1;
+  const lizenz = $('lizenz').value.trim();
+  aufnahmen.push({
+    glosse: g, nr: zaehler[g], frames: rohFrames, stempel: rohStempel,
+    dauer: dauer, fps: fps, quelle: "Live-Aufnahme", lizenz
+  });
+
+  const seq = aufFesteLaenge(rohFrames, rohStempel);
+  if (seq) vorlageAnlegen(g, zaehler[g], seq, dauer, fps, true, "Live-Aufnahme", lizenz);
+
+  const kurz = fps > 0 && fps < 15;
+  melde(seq ? "✓" : "!", seq
+    ? `${g} ${zaehler[g]} · ${n} Frames · ${fps.toFixed(1)} fps`
+    : "Kein Körper erkannt — nur als Rohdaten gespeichert, keine Vorlage");
+  setTimeout(versteck, seq ? (kurz ? 1600 : 900) : 2200);
+  render();
+}
+
+// ---------------------------------------------------------- Liste
+function render() {
+  const tb = $('list');
+  tb.innerHTML = "";
+  aufnahmen.forEach((a, i) => {
+    const tr = document.createElement('tr');
+    const langsam = a.fps > 0 && a.fps < 15;
+    tr.innerHTML = `<td><b>${a.glosse}</b></td><td>${a.nr}</td>
+      <td>${a.dauer.toFixed(2)} s</td><td>${a.frames.length}</td>
+      <td class="${langsam ? 'langsam' : ''}">${a.fps.toFixed(1)}${
+        langsam ? ' ⚠' : ''}</td>
+      <td class="del" data-i="${i}">×</td>`;
+    if (langsam) tr.title = "Unter 15 fps – schnelle Gebärden sind hier grob abgetastet";
+    tb.appendChild(tr);
+  });
+  $('emptyNote').style.display = aufnahmen.length ? "none" : "block";
+  $('vCount').textContent = aufnahmen.length;
+
+  // Groesse schaetzen und ab 200 MB zum Zwischenexport raten. Alles liegt
+  // im Arbeitsspeicher des Browsers und ist beim Neuladen der Seite weg.
+  const bytes = groesseBytes();
+  $('vGroesse').textContent = mb(bytes);
+  const voll = bytes > 200 * 1048576;
+  $('vGroesse').className = voll ? "langsam" : "";
+  $('groesseWarn').innerHTML = voll
+    ? `<div class="warnbox"><b>Über 200 MB im Arbeitsspeicher.</b>
+       Jetzt exportieren und die Liste leeren. Die Aufnahmen liegen nur im
+       Browser — ein Neuladen der Seite löscht alles.</div>`
+    : "";
+}
+
+$('list').addEventListener('click', e => {
+  if (!e.target.classList.contains('del')) return;
+  aufnahmen.splice(+e.target.dataset.i, 1);
+  render();
+});
+
+// ---------------------------------------------------------- Export
+// t_ms  = Zeit dieses Frames seit Aufnahmebeginn, in Millisekunden
+// Ohne diese Spalte muesste das Python-Skript annehmen, dass die Frames
+// gleichmaessig verteilt sind. Sie sind es nicht - die Rechenzeit schwankt.
+// Mit t_ms laesst sich exakt auf eine feste Framezahl interpolieren.
+// Textfelder fuer CSV absichern. Die Quellenangabe enthaelt typischerweise
+// ein Komma ("… Hands Up, CC BY-SA") - ohne Anfuehrungszeichen waere die
+// Zeile ab dort um eine Spalte verschoben.
+function csvFeld(text, trenn) {
+  const s = String(text ?? "");
+  return (s.includes(trenn) || s.includes('"') || /[\r\n]/.test(s))
+    ? '"' + s.replace(/"/g, '""') + '"'
+    : s;
+}
+
+function kopf() {
+  const s = ["aufnahme", "glosse", "frame", "t_ms", "fps_gemessen", "dauer_sek",
+             "quelle", "lizenz"];
+  for (const h of ["lh", "rh"])
+    for (let i = 0; i < HAND_PTS; i++) s.push(`${h}${i}_x`, `${h}${i}_y`, `${h}${i}_z`);
+  for (let i = 0; i < POSE_PTS; i++) s.push(`po${i}_x`, `po${i}_y`, `po${i}_z`);
+  for (let i = 0; i < FACE_PTS; i++) s.push(`fa${i}_x`, `fa${i}_y`, `fa${i}_z`);
+  return s;
+}
+
+// Baut eine Datenzeile. trenn = Spaltentrenner, komma = Dezimalkomma statt Punkt.
+function zeileFuer(a, k, trenn, komma) {
+  const zahl = (v, n) => {
+    const s = v.toFixed(n);
+    return komma ? s.replace(".", ",") : s;
+  };
+  const id = `${a.glosse}_${String(a.nr).padStart(3, "0")}`;
+  const vorn = [csvFeld(id, trenn), csvFeld(a.glosse, trenn), k,
+                Math.round(a.stempel[k]), zahl(a.fps, 2), zahl(a.dauer, 3),
+                csvFeld(a.quelle, trenn), csvFeld(a.lizenz, trenn)];
+  return vorn.join(trenn) + trenn + a.frames[k].map(v => zahl(v, 4)).join(trenn);
+}
+
+function zeilenBauen(trenn, komma) {
+  const zeilen = [kopf().join(trenn)];
+  aufnahmen.forEach(a =>
+    a.frames.forEach((f, k) => zeilen.push(zeileFuer(a, k, trenn, komma))));
+  return zeilen.join("\r\n");
+}
+
+// Groesse der Sammlung schaetzen, ohne die ganze Datei zu bauen.
+// Je Aufnahme eine echte Zeile messen und mit deren Framezahl hochrechnen -
+// nicht eine einzige Zeile fuer alles, denn Aufnahmen ohne Gesichtspunkte
+// sind deutlich kuerzer als solche mit.
+function groesseBytes() {
+  if (!aufnahmen.some(a => a.frames.length)) return 0;
+  // Die Kopfzeile mit 1.665 Spaltennamen ist rund 12 KB gross und faellt
+  // bei wenigen Aufnahmen noch ins Gewicht
+  const summe = aufnahmen.reduce((s, a) => {
+    if (!a.frames.length) return s;
+    return s + (zeileFuer(a, 0, ",", false).length + 2) * a.frames.length;
+  }, 0);
+  return summe + kopf().join(",").length + 2;
+}
+
+function mb(bytes) {
+  return bytes < 1048576 ? (bytes / 1024).toFixed(0) + " KB"
+                         : (bytes / 1048576).toFixed(1) + " MB";
+}
+
+// typ: "csv" bekommt ein BOM, damit Excel die Umlaute richtig liest.
+// JSON darf keines haben - viele Parser stolpern darueber.
+// Text fuer die Anzeige entschaerfen - der Dateiinhalt koennte sonst als
+// HTML gedeutet werden
+const sicher = t => String(t)
+  .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+// Unsichtbare und ungewoehnliche Zeichen sichtbar machen, damit man ein
+// angehaengtes Zeichen oder einen Zeilenumbruch am Dateiende auch sieht
+const sichtbar = t => String(t).replace(/[\x00-\x1f\x7f]/g, c => {
+  const namen = { "\n": "\\n", "\r": "\\r", "\t": "\\t" };
+  return namen[c] || "\\x" + c.charCodeAt(0).toString(16).padStart(2, "0");
+});
+
+// Prueft einen JSON-Text. Gibt null zurueck, wenn alles stimmt, sonst einen
+// Befund mit Meldung, Zeichenposition und - falls nur hinten Zeichen zu viel
+// sind - dem bereinigten Text.
+function jsonBefund(text) {
+  const letztes = text.slice(-1);
+  let meldung = null, position = null;
+
+  try {
+    JSON.parse(text);
+    // Auch wenn geparst werden konnte: das letzte Zeichen muss eine
+    // schliessende Klammer sein. Alles andere ist ein Hinweis auf Reste.
+    if (letztes !== "]" && letztes !== "}") {
+      meldung = `Das letzte Zeichen ist "${sichtbar(letztes)}" statt "]" oder "}"`;
+      position = text.length - 1;
+    }
+  } catch (err) {
+    meldung = err.message;
+    const m = err.message.match(/position (\d+)/i);
+    position = m ? +m[1] : null;
+  }
+  if (!meldung) return null;
+
+  // Laesst sich der Text retten, indem hinter der letzten schliessenden
+  // Klammer abgeschnitten wird? Dann war es nur Muell am Ende.
+  let bereinigt = null;
+  const zu = Math.max(text.lastIndexOf("]"), text.lastIndexOf("}"));
+  if (zu >= 0 && zu < text.length - 1) {
+    const kurz = text.slice(0, zu + 1);
+    try { JSON.parse(kurz); bereinigt = kurz; } catch { /* nicht zu retten */ }
+  }
+  return { meldung, position, bereinigt,
+           ende: text.slice(-40), laenge: text.length };
+}
+
+// Haengt die rote Warnung in einen Container und bietet bei rettbaren
+// Dateien einen Knopf zum bereinigten Speichern an
+let bereinigtText = null, bereinigtName = null;
+function zeigeJsonBefund(b, name, wohin) {
+  bereinigtText = b.bereinigt;
+  bereinigtName = name.replace(/\.json$/i, "") + "_bereinigt.json";
+  $(wohin).innerHTML = `<div class="warnbox schlimm">
+    <b>Kein gültiges JSON — nichts heruntergeladen.</b><br>
+    ${sicher(b.meldung)}${b.position !== null
+      ? `<br>Zeichenposition ${b.position} von ${b.laenge}` : ""}
+    <div class="dateiende">letzte 40 Zeichen:<br>
+      <code>${sicher(sichtbar(b.ende))}</code></div>
+    ${b.bereinigt !== null ? `<div style="margin-top:8px">Nach der letzten
+      schließenden Klammer stehen überschüssige Zeichen. Abgeschnitten ergibt
+      die Datei gültiges JSON.</div>
+      <button class="klein" id="bereinigtLaden">Bereinigt herunterladen</button>`
+      : `<div style="margin-top:8px">Der Fehler lässt sich nicht durch
+         Abschneiden am Ende beheben — die Datei ist weiter vorn beschädigt.</div>`}
+    </div>`;
+  const knopf = $('bereinigtLaden');
+  if (knopf) knopf.addEventListener('click', () => {
+    if (bereinigtText !== null) lade(bereinigtText, bereinigtName, "json");
+  });
+}
+
+// Gibt true zurueck, wenn heruntergeladen wurde.
+// JSON wird vorher durch JSON.parse geschickt: aus diesem Werkzeug soll nie
+// wieder eine kaputte Datei herausgehen, die erst beim Empfaenger auffaellt.
+function lade(text, name, typ = "csv", warnZiel = "tensorInfo") {
+  const json = typ === "json";
+  if (json) {
+    const b = jsonBefund(text);
+    if (b) {
+      console.error(`Download abgebrochen — ${name} ist kein gültiges JSON:`,
+                    b.meldung, `(Position ${b.position} von ${b.laenge})`);
+      zeigeJsonBefund(b, name, warnZiel);
+      return false;
+    }
+  }
+  const blob = new Blob([json ? text : "﻿" + text],
+    { type: json ? "application/json;charset=utf-8" : "text/csv;charset=utf-8" });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  return true;
+}
+
+const heute = () => new Date().toISOString().slice(0, 10);
+
+// Hauptformat fuer Python: Komma als Trenner, Punkt als Dezimalzeichen
+$('save').addEventListener('click', () => {
+  if (!aufnahmen.length) return;
+  lade(zeilenBauen(",", false), `oegs_aufnahmen_${heute()}.csv`);
+});
+
+// Nebenformat zum Draufschauen: deutsches Excel erwartet Semikolon und Komma.
+// Der Zusatz _excel im Namen soll verhindern, dass diese Datei im Training landet.
+$('saveExcel').addEventListener('click', () => {
+  if (!aufnahmen.length) return;
+  lade(zeilenBauen(";", true), `oegs_aufnahmen_${heute()}_excel.csv`);
+});
+
+$('clear').addEventListener('click', () => {
+  if (!aufnahmen.length) return;
+  if (!confirm("Wirklich alle Aufnahmen verwerfen?")) return;
+  aufnahmen.length = 0;
+  for (const k in zaehler) delete zaehler[k];
+  render();
+});
+
+// In OeGS ist Mimik Grammatik, nicht Beiwerk. Ohne Gesichtspunkte fehlt dem
+// Modell die halbe Bedeutung, deshalb hier eine deutliche Warnung.
+function faceWarnung() {
+  const aus = !$('useFace').checked || !faceLm;
+  $('faceWarn').innerHTML = aus
+    ? `<div class="warnbox schlimm">Gesichtspunkte aus — diese Aufnahmen sind
+       für das Training unvollständig. Die Spalten <b>fa0_x … fa477_z</b>
+       enthalten dann nur Nullen.</div>`
+    : "";
+}
+$('useFace').addEventListener('change', faceWarnung);
+
+// Aufloesung umschalten: Kamera neu starten. Waehrend einer Aufnahme gesperrt,
+// sonst haetten die Frames einer Sequenz unterschiedliche Bildgroessen.
+$('aufloesung').addEventListener('change', async () => {
+  if (recording) { melde("!", "Erst Aufnahme abwarten"); setTimeout(versteck, 1200); return; }
+  $('rec').disabled = true;
+  try { await starteKamera(); }
+  catch (err) { melde("!", "Auflösung nicht möglich: " + err.message); setTimeout(versteck, 2000); }
+  $('rec').disabled = false;
+});
+
+// =========================================================================
+// TENSOR-EXPORT FUER DAS MODELL
+//
+// Zweites Ausgabeformat neben der CSV. Die CSV bleibt das Rohdatenarchiv
+// mit allem, was die Kamera hergibt; hier kommt heraus, was das Modell
+// frisst: [1, 30, 179] float32.
+//
+// Aufbau eines Frames (179 Werte):
+//     0 - 62    linke Hand   21 Punkte x,y,z
+//    63 - 125   rechte Hand  21 Punkte x,y,z
+//   126 - 176   Pose 0 bis 16 (Kopf, Schultern, Arme) 17 Punkte x,y,z
+//        177    Flag linke Hand vorhanden   1.0 oder 0.0
+//        178    Flag rechte Hand vorhanden  1.0 oder 0.0
+//
+// Normalisierung fuer ALLE Punkte gleich, Haende wie Pose:
+//   (punkt - Schultermitte) / Schulterabstand
+// Das ist bewusst etwas anderes als beim Vorlagenvergleich weiter unten,
+// der die Handpunkte auf das eigene Handgelenk bezieht. Zwei Abnehmer,
+// zwei Formate - die Rohdaten sind dieselben.
+// =========================================================================
+const T_FRAMES = 30;
+const T_POSE_PTS = 17;                       // Pose 0 bis 16
+const T_LH = 0, T_RH = 63;                   // Blockanfaenge im Frame
+const T_POSE = 126, T_FLAG_LH = 177, T_FLAG_RH = 178;
+const T_HAND_WERTE = HAND_PTS * 3;           // 63 Werte je Hand
+const T_DIM = T_POSE + T_POSE_PTS * 3 + 2;   // = 179
+const T_GESAMT = T_FRAMES * T_DIM;           // = 5370
+
+// Ein Rohframe -> 179 normalisierte Werte, oder null ohne Koerperbezug
+function tensorFrame(f) {
+  const po = i => [f[P_PO + i * 3], f[P_PO + i * 3 + 1], f[P_PO + i * 3 + 2]];
+  const [lsx, lsy, lsz] = po(11), [rsx, rsy, rsz] = po(12);
+  if ((lsx === 0 && lsy === 0) || (rsx === 0 && rsy === 0)) return null;
+
+  const cx = (lsx + rsx) / 2, cy = (lsy + rsy) / 2, cz = (lsz + rsz) / 2;
+  const breite = Math.hypot(lsx - rsx, lsy - rsy);
+  if (breite < SCHULTER_MIN) return null;
+
+  const v = new Float32Array(T_DIM);
+  const da = [false, false];
+  [P_LH, P_RH].forEach((basis, h) => {
+    // Fehlende Hand steht in den Rohdaten als lauter Nullen
+    da[h] = !(f[basis] === 0 && f[basis + 1] === 0 && f[basis + 2] === 0);
+    if (!da[h]) return;                      // 63 Werte bleiben 0.0
+    const ziel = h === 0 ? T_LH : T_RH;
+    for (let i = 0; i < HAND_PTS; i++) {
+      v[ziel + i * 3]     = (f[basis + i * 3]     - cx) / breite;
+      v[ziel + i * 3 + 1] = (f[basis + i * 3 + 1] - cy) / breite;
+      v[ziel + i * 3 + 2] = (f[basis + i * 3 + 2] - cz) / breite;
+    }
+  });
+  for (let i = 0; i < T_POSE_PTS; i++) {
+    const [x, y, z] = po(i);
+    v[T_POSE + i * 3]     = (x - cx) / breite;
+    v[T_POSE + i * 3 + 1] = (y - cy) / breite;
+    v[T_POSE + i * 3 + 2] = (z - cz) / breite;
+  }
+  v[T_FLAG_LH] = da[0] ? 1 : 0;
+  v[T_FLAG_RH] = da[1] ? 1 : 0;
+  return { v, lh: da[0], rh: da[1] };
+}
+
+// Ganze Aufnahme -> Float32Array(5370), aeltester Frame zuerst.
+// Interpoliert ueber t_ms, nicht ueber den Frameindex: bei schwankender
+// Rechenzeit sind die Frames ungleich verteilt, und gestreckt werden soll
+// die Zeit, nicht die Reihenfolge.
+function tensorSequenz(frames, stempel) {
+  const g = [];
+  for (let i = 0; i < frames.length; i++) {
+    const t = tensorFrame(frames[i]);
+    if (t) g.push({ t: stempel[i], v: t.v, lh: t.lh, rh: t.rh });
+  }
+  if (!g.length) return null;
+
+  const out = new Float32Array(T_GESAMT);   // startet komplett mit 0.0
+  if (g.length === 1) {
+    for (let j = 0; j < T_FRAMES; j++) out.set(g[0].v, j * T_DIM);
+    return out;
+  }
+
+  const t0 = g[0].t, tN = g[g.length - 1].t;
+  let p = 0;
+  for (let j = 0; j < T_FRAMES; j++) {
+    const ziel = t0 + (tN - t0) * j / (T_FRAMES - 1);
+    while (p < g.length - 2 && g[p + 1].t < ziel) p++;
+    const a = g[p], b = g[p + 1];
+    const spanne = b.t - a.t;
+    const w = spanne > 0 ? Math.min(1, Math.max(0, (ziel - a.t) / spanne)) : 0;
+    const ab = j * T_DIM;
+
+    // Pose liegt immer vor und wird einfach interpoliert
+    for (let d = T_POSE; d < T_FLAG_LH; d++) out[ab + d] = a.v[d] + (b.v[d] - a.v[d]) * w;
+
+    // Haende: zwischen "da" und "nicht da" darf nicht gemischt werden, sonst
+    // entstuenden Zwischenwerte aus echten Koordinaten und Nullen. Das Flag
+    // entscheidet der naehere der beiden Nachbarframes; ist nur einer davon
+    // belegt, werden dessen Werte uebernommen statt gemittelt.
+    for (const [schl, off] of [["lh", T_LH], ["rh", T_RH]]) {
+      const na = a[schl], nb = b[schl];
+      const flag = w < 0.5 ? na : nb;
+      out[ab + (schl === "lh" ? T_FLAG_LH : T_FLAG_RH)] = flag ? 1 : 0;
+      if (!flag) continue;                   // 63 Werte bleiben 0.0
+      for (let d = off; d < off + T_HAND_WERTE; d++) {
+        out[ab + d] = (na && nb) ? a.v[d] + (b.v[d] - a.v[d]) * w
+                                 : (na ? a.v[d] : b.v[d]);
+      }
+    }
+  }
+  return out;
+}
+
+// Eine Aufnahme in das Ausgabeobjekt umwandeln
+function tensorObjekt(a) {
+  const seq = tensorSequenz(a.frames, a.stempel);
+  if (!seq) return null;
+  return {
+    glosse: a.glosse,
+    quelle: a.quelle ?? "",
+    lizenz: a.lizenz ?? "",
+    shape: [1, T_FRAMES, T_DIM],
+    dtype: "float32",
+    // 6 Nachkommastellen: float32 traegt rund 7 signifikante Stellen, der
+    // Verlust liegt unter der Genauigkeit der Landmarks selbst und die
+    // Dateien werden dadurch rund dreimal kleiner
+    data: Array.from(seq, v => +v.toFixed(6))
+  };
+}
+
+// --- Pruefung des Exports -------------------------------------------------
+// Laeuft nach jedem Export und schreibt das Ergebnis in die Konsole.
+function pruefeTensor(obj) {
+  const f = [];
+  if (!obj || typeof obj !== "object") return ["kein Objekt"];
+  if (!obj.glosse) f.push("glosse fehlt");
+  // Die Quelle muss immer dastehen: Dateiname oder "Live-Aufnahme".
+  // Die Lizenz darf leer sein - eigene Aufnahmen brauchen keine.
+  if (!obj.quelle) f.push("quelle fehlt");
+  if (typeof obj.lizenz !== "string") f.push("lizenz fehlt");
+  if (obj.dtype !== "float32") f.push(`dtype ist "${obj.dtype}" statt "float32"`);
+  if (!Array.isArray(obj.shape) || obj.shape.join(",") !== `1,${T_FRAMES},${T_DIM}`)
+    f.push(`shape ist ${JSON.stringify(obj.shape)} statt [1,${T_FRAMES},${T_DIM}]`);
+
+  const d = obj.data;
+  if (!Array.isArray(d)) return f.concat("data ist kein Array");
+  if (d.length !== T_GESAMT) f.push(`${d.length} Zahlen statt ${T_GESAMT}`);
+
+  let nan = 0, fehlt = 0;
+  for (let i = 0; i < d.length; i++) {
+    const v = d[i];
+    if (v === undefined || v === null) fehlt++;
+    else if (typeof v !== "number" || Number.isNaN(v)) nan++;
+  }
+  if (nan) f.push(`${nan} NaN-Werte`);
+  if (fehlt) f.push(`${fehlt} fehlende Werte (undefined/null)`);
+
+  let flagFalsch = 0, nullFalsch = 0, mitHand = 0, ohneHand = 0;
+  for (let j = 0; j < T_FRAMES; j++) {
+    const ab = j * T_DIM;
+    for (const [fi, off] of [[T_FLAG_LH, T_LH], [T_FLAG_RH, T_RH]]) {
+      const fl = d[ab + fi];
+      if (fl !== 0 && fl !== 1) { flagFalsch++; continue; }
+      if (fl === 1) { mitHand++; continue; }
+      ohneHand++;
+      for (let k = 0; k < T_HAND_WERTE; k++) {
+        if (d[ab + off + k] !== 0) { nullFalsch++; break; }
+      }
+    }
+  }
+  if (flagFalsch) f.push(`${flagFalsch} Flags weder 0.0 noch 1.0`);
+  if (nullFalsch) f.push(`${nullFalsch} Hände mit Flag 0.0, aber Werten ungleich 0.0`);
+  return f;
+}
+
+// Mehrere Objekte pruefen und das Ergebnis in die Konsole schreiben
+function pruefeUndMelde(objekte, titel) {
+  console.group(`Prüfung Tensor-Export — ${titel}`);
+  let kaputt = 0;
+  objekte.forEach((o, i) => {
+    const f = pruefeTensor(o);
+    const name = `${o?.glosse ?? "?"} [${i + 1}/${objekte.length}]`;
+    if (f.length) {
+      kaputt++;
+      console.error(`FEHLER  ${name}:\n  - ` + f.join("\n  - "));
+    } else {
+      console.log(`OK      ${name}: ${T_GESAMT} Werte, shape [1,${T_FRAMES},${T_DIM}], float32`);
+    }
+  });
+  const gut = objekte.length - kaputt;
+  console.log(kaputt ? `${kaputt} von ${objekte.length} fehlerhaft`
+                     : `Alle ${objekte.length} Aufnahmen in Ordnung`);
+  console.groupEnd();
+
+  $('tensorInfo').innerHTML = kaputt
+    ? `<div class="warnbox schlimm"><b>${kaputt} von ${objekte.length}
+       Aufnahmen fehlerhaft.</b> Einzelheiten in der Konsole (F12).</div>`
+    : `<div class="warnbox" style="border-color:var(--ok);background:#13211c;
+       color:#9ae6c4"><b>${gut} Aufnahme${gut === 1 ? "" : "n"} exportiert
+       und geprüft.</b> ${T_GESAMT} Werte je Aufnahme, keine NaN, Flags und
+       Nullregel stimmen. Einzelheiten in der Konsole (F12).</div>`;
+  return kaputt === 0;
+}
+
+// Aufnahmen umwandeln und melden, welche keinen Koerperbezug hatten
+function tensorAlle() {
+  const objekte = [], ohne = [];
+  aufnahmen.forEach(a => {
+    const o = tensorObjekt(a);
+    if (o) objekte.push({ o, a }); else ohne.push(`${a.glosse} ${a.nr}`);
+  });
+  if (ohne.length) {
+    console.warn("Ohne erkannten Körper, nicht exportiert: " + ohne.join(", "));
+  }
+  return { objekte, ohne };
+}
+
+$('saveTensor').addEventListener('click', () => {
+  if (!aufnahmen.length) return;
+  const { objekte, ohne } = tensorAlle();
+  if (!objekte.length) {
+    $('tensorInfo').innerHTML = `<div class="warnbox schlimm">Keine Aufnahme
+      hat einen erkannten Körper — ohne Schultern gibt es keinen Bezugspunkt
+      für die Normalisierung.</div>`;
+    return;
+  }
+  if (objekte.length > 5 && !confirm(
+      `${objekte.length} einzelne Dateien herunterladen?\n\n`
+      + `Der Browser fragt dabei meist einmal nach, ob er mehrere Dateien `
+      + `speichern darf. Für viele Aufnahmen ist „Alle als eine JSON“ `
+      + `praktischer.`)) return;
+
+  // Downloads leicht versetzt anstossen, sonst verschluckt der Browser welche
+  objekte.forEach(({ o, a }, i) => setTimeout(() => {
+    lade(JSON.stringify(o), `${a.glosse}_${String(a.nr).padStart(3, "0")}.json`, "json");
+  }, i * 300));
+
+  pruefeUndMelde(objekte.map(x => x.o),
+    `${objekte.length} Einzeldatei${objekte.length === 1 ? "" : "en"}`
+    + (ohne.length ? `, ${ohne.length} ohne Körper übersprungen` : ""));
+});
+
+// --- Zurueckgelesene Exportdatei pruefen ----------------------------------
+// Die Kontrolle VOR dem Verschicken: nicht der erzeugte Text im Speicher wird
+// geprueft, sondern die Datei so, wie sie auf der Platte liegt und beim
+// Empfaenger ankommt.
+function pruefeDatei(text) {
+  const punkte = [];
+  const ok = (t) => punkte.push({ gut: true, text: t });
+  const schlecht = (t) => punkte.push({ gut: false, text: t });
+
+  const b = jsonBefund(text);
+  if (b) return { punkte: [{ gut: false, text: "Kein gültiges JSON" }], befund: b };
+  ok("Gültiges JSON, Datei endet mit schließender Klammer");
+
+  const daten = JSON.parse(text);
+  // Einzeldatei enthaelt ein Objekt, die Sammeldatei ein Array
+  const liste = Array.isArray(daten) ? daten : [daten];
+  ok(`${liste.length} Eintr${liste.length === 1 ? "ag" : "äge"}`
+     + (Array.isArray(daten) ? " (Sammeldatei)" : " (Einzeldatei)"));
+
+  const felder = ["glosse", "quelle", "lizenz", "shape", "dtype", "data"];
+  const fehltFeld = {}, falschShape = [], falschLaenge = [],
+        falscherTyp = [], ohneLizenz = [];
+  liste.forEach((e, i) => {
+    const name = e?.glosse || `Eintrag ${i + 1}`;
+    for (const f of felder)
+      if (e?.[f] === undefined) (fehltFeld[f] ||= []).push(name);
+    if (!Array.isArray(e?.shape) || e.shape.join(",") !== `1,${T_FRAMES},${T_DIM}`)
+      falschShape.push(`${name}: ${JSON.stringify(e?.shape)}`);
+    if (!Array.isArray(e?.data) || e.data.length !== T_GESAMT)
+      falschLaenge.push(`${name}: ${Array.isArray(e?.data) ? e.data.length : "kein Array"}`);
+    if (e?.dtype !== "float32") falscherTyp.push(`${name}: ${e?.dtype}`);
+    if (typeof e?.lizenz !== "string" || !e.lizenz.trim()) ohneLizenz.push(name);
+  });
+
+  const fehlende = Object.keys(fehltFeld);
+  if (!fehlende.length) ok("Alle Einträge haben glosse, quelle, lizenz, shape, dtype, data");
+  else fehlende.forEach(f => schlecht(
+    `Feld "${f}" fehlt bei ${fehltFeld[f].length}: ${fehltFeld[f].slice(0, 5).join(", ")}`));
+
+  if (!falschShape.length) ok(`Jedes shape ist [1, ${T_FRAMES}, ${T_DIM}]`);
+  else schlecht(`${falschShape.length}× falsches shape: ${falschShape.slice(0, 3).join(" · ")}`);
+
+  if (!falschLaenge.length) ok(`Jedes data hat ${T_GESAMT} Werte`);
+  else schlecht(`${falschLaenge.length}× falsche Wertanzahl: ${falschLaenge.slice(0, 3).join(" · ")}`);
+
+  if (!falscherTyp.length) ok('Jedes dtype ist "float32"');
+  else schlecht(`${falscherTyp.length}× falsches dtype: ${falscherTyp.slice(0, 3).join(" · ")}`);
+
+  if (!ohneLizenz.length) ok("Bei jedem Eintrag ist lizenz gefüllt");
+  else schlecht(`${ohneLizenz.length}× lizenz leer: ${ohneLizenz.slice(0, 5).join(", ")}`);
+
+  const glossen = liste.map(e => e?.glosse).filter(Boolean);
+  const doppelt = [...new Set(glossen.filter((g, i) => glossen.indexOf(g) !== i))];
+  if (!doppelt.length) ok(`Keine doppelten Glossen (${new Set(glossen).size} verschiedene)`);
+  else schlecht(`Doppelte Glossen: ${doppelt.join(", ")}`
+    + " — für Vorlagen gewollt, für einen Trainingssatz meist nicht");
+
+  return { punkte, befund: null };
+}
+
+function zeigePruefung(erg, name) {
+  const kaputt = erg.punkte.filter(p => !p.gut).length;
+  let html = `<div class="warnbox" style="${kaputt ? "" :
+    "border-color:var(--ok);background:#13211c;color:#9ae6c4"}">
+    <b>${sicher(name)}</b><br>${kaputt
+      ? `${kaputt} Punkt${kaputt === 1 ? "" : "e"} beanstandet — so nicht verschicken.`
+      : "Alles in Ordnung. Die Datei kann verschickt werden."}</div>
+    <div class="pruefliste">` +
+    erg.punkte.map(p => `<div class="${p.gut ? "ja" : "nein"}">
+      <span class="zeichen">${p.gut ? "✓" : "✗"}</span>
+      <span>${sicher(p.text)}</span></div>`).join("") + `</div>`;
+  $('pruefErgebnis').innerHTML = html;
+
+  // Bei kaputtem JSON zusaetzlich Position, Dateiende und ggf. der Knopf
+  $('pruefDetail').innerHTML = "";
+  if (erg.befund) zeigeJsonBefund(erg.befund, name, 'pruefDetail');
+
+  console.group(`Export geprüft — ${sicher(name)}`);
+  erg.punkte.forEach(p => (p.gut ? console.log : console.error)(
+    `${p.gut ? "OK  " : "FEHL"}  ${p.text}`));
+  console.groupEnd();
+}
+
+$('pruefDatei').addEventListener('click', () => $('pruefEingabe').click());
+$('pruefEingabe').addEventListener('change', async e => {
+  const datei = e.target.files[0];
+  e.target.value = "";
+  if (!datei) return;
+  $('pruefErgebnis').innerHTML = `<div class="hint">Datei wird gelesen …</div>`;
+  try {
+    const text = await datei.text();
+    zeigePruefung(pruefeDatei(text), datei.name);
+  } catch (err) {
+    $('pruefErgebnis').innerHTML =
+      `<div class="warnbox schlimm">Datei nicht lesbar: ${sicher(err.message)}</div>`;
+  }
+});
+
+$('saveTensorAlle').addEventListener('click', () => {
+  if (!aufnahmen.length) return;
+  const { objekte, ohne } = tensorAlle();
+  if (!objekte.length) {
+    $('tensorInfo').innerHTML = `<div class="warnbox schlimm">Keine Aufnahme
+      hat einen erkannten Körper.</div>`;
+    return;
+  }
+  const liste = objekte.map(x => x.o);
+  lade(JSON.stringify(liste), `oegs_tensor_${heute()}.json`, "json");
+  pruefeUndMelde(liste, `Sammeldatei mit ${liste.length} Aufnahmen`
+    + (ohne.length ? `, ${ohne.length} ohne Körper übersprungen` : ""));
+});
+
+// =========================================================================
+// ERKENNUNG DURCH VORLAGENVERGLEICH
+//
+// Zwischenschritt bis zum echten CNN+LSTM. Eine aufgenommene Sequenz wird
+// mit allen gespeicherten Vorlagen verglichen, die aehnlichste gewinnt.
+// Der Ablauf entspricht Schritt 4 des Flussdiagramms, nur dass hier kein
+// Modell folgt, sondern ein direkter Abstandsvergleich.
+// =========================================================================
+
+// --- Welche Punkte in den Vergleich eingehen -----------------------------
+// Kein Gesicht: 478 Punkte wuerden die Summe dominieren und die
+// Handunterschiede zudecken.
+// Vom Koerper nur der Oberkoerper. Beine und Fuesse sind beim Gebaerden
+// meist ausserhalb des Bildes; BlazePose raet sie dann, und das Raten
+// wandert als Rauschen in den Abstand.
+const POSE_VERGLEICH = [0, 11, 12, 13, 14, 15, 16, 23, 24];
+//                      ^Nase ^Schultern ^Ellbogen ^Handgelenke ^Huefte
+const SEQ_FRAMES = 30;              // jede Sequenz wird darauf umgerechnet
+
+// Werte je Frame: 2 Haende * (20 Formpunkte + 1 Ort) * 3 + 9 Koerperpunkte * 3
+const DIM = 2 * (HAND_PTS - 1 + 1) * 3 + POSE_VERGLEICH.length * 3;
+
+// --- Normalisieren eines Rohframes ---------------------------------------
+// Ergebnis ist unabhaengig davon, wo im Bild jemand steht und wie weit er
+// von der Kamera weg ist:
+//   * Handpunkte relativ zum eigenen Handgelenk  -> die Handform
+//   * Handgelenk relativ zur Schultermitte       -> wo die Hand ist
+//   * Koerperpunkte relativ zur Schultermitte    -> Haltung
+//   * alles geteilt durch die Schulterbreite     -> Entfernung egal
+// Gibt null zurueck, wenn ohne Koerper kein Bezug herstellbar ist.
+function normFrame(f) {
+  const po = i => [f[P_PO + i * 3], f[P_PO + i * 3 + 1], f[P_PO + i * 3 + 2]];
+  const [lsx, lsy, lsz] = po(11), [rsx, rsy, rsz] = po(12);
+  // Fehlende Koerperpunkte stehen als Nullen in den Rohdaten
+  if ((lsx === 0 && lsy === 0) || (rsx === 0 && rsy === 0)) return null;
+
+  const cx = (lsx + rsx) / 2, cy = (lsy + rsy) / 2, cz = (lsz + rsz) / 2;
+  const breite = Math.hypot(lsx - rsx, lsy - rsy);
+  if (breite < SCHULTER_MIN) return null;
+
+  const out = new Float32Array(DIM);
+  let k = 0;
+  for (const basis of [P_LH, P_RH]) {
+    const wx = f[basis], wy = f[basis + 1], wz = f[basis + 2];
+    const da = !(wx === 0 && wy === 0 && wz === 0);
+    // Handform: Punkte 1 bis 20 relativ zum Handgelenk
+    for (let i = 1; i < HAND_PTS; i++) {
+      if (da) {
+        out[k++] = (f[basis + i * 3]     - wx) / breite;
+        out[k++] = (f[basis + i * 3 + 1] - wy) / breite;
+        out[k++] = (f[basis + i * 3 + 2] - wz) / breite;
+      } else { out[k++] = 0; out[k++] = 0; out[k++] = 0; }
+    }
+    // Ort der Hand: Handgelenk relativ zur Schultermitte
+    if (da) {
+      out[k++] = (wx - cx) / breite;
+      out[k++] = (wy - cy) / breite;
+      out[k++] = (wz - cz) / breite;
+    } else { out[k++] = 0; out[k++] = 0; out[k++] = 0; }
+  }
+  for (const i of POSE_VERGLEICH) {
+    const [x, y, z] = po(i);
+    out[k++] = (x - cx) / breite;
+    out[k++] = (y - cy) / breite;
+    out[k++] = (z - cz) / breite;
+  }
+  return out;
+}
+
+// --- Sequenz auf feste Laenge bringen ------------------------------------
+// Interpolation auf der Zeitachse anhand von t_ms, nicht auf der
+// Frameachse. Dadurch ist es egal, ob der Rechner 8 oder 30 fps schafft:
+// eine Gebaerde von 2 Sekunden wird immer gleich abgetastet.
+function aufFesteLaenge(frames, stempel) {
+  const gueltig = [];
+  for (let i = 0; i < frames.length; i++) {
+    const n = normFrame(frames[i]);
+    if (n) gueltig.push({ t: stempel[i], v: n });
+  }
+  if (!gueltig.length) return null;
+  if (gueltig.length === 1) {
+    const s = new Float32Array(SEQ_FRAMES * DIM);
+    for (let j = 0; j < SEQ_FRAMES; j++) s.set(gueltig[0].v, j * DIM);
+    return s;
+  }
+
+  const t0 = gueltig[0].t, tN = gueltig[gueltig.length - 1].t;
+  const seq = new Float32Array(SEQ_FRAMES * DIM);
+  let p = 0;
+  for (let j = 0; j < SEQ_FRAMES; j++) {
+    const ziel = t0 + (tN - t0) * j / (SEQ_FRAMES - 1);
+    while (p < gueltig.length - 2 && gueltig[p + 1].t < ziel) p++;
+    const a = gueltig[p], b = gueltig[p + 1];
+    const spanne = b.t - a.t;
+    const w = spanne > 0 ? Math.min(1, Math.max(0, (ziel - a.t) / spanne)) : 0;
+    const ab = j * DIM;
+    for (let d = 0; d < DIM; d++) seq[ab + d] = a.v[d] + (b.v[d] - a.v[d]) * w;
+  }
+  return seq;
+}
+
+// --- Abstand --------------------------------------------------------------
+// Euklidisch ueber die ganze normalisierte Sequenz, anschliessend durch die
+// Wurzel der Wertanzahl geteilt. Das Ergebnis ist der mittlere Abstand je
+// Wert in Schulterbreiten - eine Zahl, die man lesen kann, und sie bleibt
+// vergleichbar, falls sich SEQ_FRAMES oder DIM spaeter aendern.
+function abstand(a, b) {
+  let summe = 0;
+  for (let i = 0; i < a.length; i++) { const d = a[i] - b[i]; summe += d * d; }
+  return Math.sqrt(summe / a.length);
+}
+
+// Kleiner Abstand -> hohe Prozent. Die Empfindlichkeit ist einstellbar,
+// weil der sinnvolle Wert erst aus echten Aufnahmen hervorgeht.
+function prozent(d) {
+  const skala = +$('empf').value || 0.5;
+  return 100 * Math.exp(-d / skala);
+}
+
+// --- Vorlagen im localStorage --------------------------------------------
+const VORL_KEY = 'oegs_vorlagen_v1';
+let vorlagen = [];
+
+function vorlagenLaden() {
+  try {
+    const roh = localStorage.getItem(VORL_KEY);
+    if (!roh) return;
+    const daten = JSON.parse(roh);
+    if (!Array.isArray(daten)) return;
+    // Nur Vorlagen uebernehmen, die zum aktuellen Format passen
+    vorlagen = daten.filter(v => v && typeof v.glosse === "string"
+      && Array.isArray(v.seq) && v.seq.length === SEQ_FRAMES * DIM);
+    if (vorlagen.length !== daten.length) {
+      console.warn(`${daten.length - vorlagen.length} Vorlage(n) mit anderem `
+        + `Format ignoriert (erwartet ${SEQ_FRAMES}x${DIM} Werte)`);
+    }
+  } catch (err) { console.error("Vorlagen konnten nicht gelesen werden:", err); }
+}
+
+function vorlagenSichern() {
+  try {
+    localStorage.setItem(VORL_KEY, JSON.stringify(vorlagen));
+    return true;
+  } catch (err) {
+    $('vorlWarn').innerHTML = `<div class="warnbox schlimm">
+      <b>Speicher voll.</b> Die letzte Vorlage konnte nicht dauerhaft
+      gesichert werden. Jetzt als JSON exportieren und einige Vorlagen
+      löschen.</div>`;
+    console.error(err);
+    return false;
+  }
+}
+
+// sofort = false beim Stapelimport: erst am Ende einmal schreiben, statt
+// bei jedem der 47 Videos die ganze Liste neu zu serialisieren
+function vorlageAnlegen(glosse, nr, seq, dauer, fps, sofort = true,
+                        quelle = "", lizenz = "") {
+  vorlagen.push({
+    glosse, nr, dauer: +dauer.toFixed(3), fps: +fps.toFixed(2),
+    quelle, lizenz,
+    datum: new Date().toISOString(),
+    // 3 Nachkommastellen in Schulterbreiten sind reichlich genau und
+    // sparen gegenueber voller Genauigkeit viel Platz
+    seq: Array.from(seq, v => +v.toFixed(3))
+  });
+  if (sofort) { vorlagenSichern(); vorlagenRender(); }
+}
+
+// --- Vergleich einer frischen Aufnahme ------------------------------------
+function erkenne(seq) {
+  if (!vorlagen.length) return { leer: true };
+  const treffer = vorlagen.map(v => ({
+    glosse: v.glosse, d: abstand(seq, v.seq)
+  })).sort((a, b) => a.d - b.d);
+
+  // Je Glosse nur den besten Treffer behalten
+  const beste = [];
+  const gesehen = new Set();
+  for (const t of treffer) {
+    if (gesehen.has(t.glosse)) continue;
+    gesehen.add(t.glosse);
+    beste.push(t);
+  }
+  return { leer: false, beste };
+}
+
+function zeigeTreffer(erg) {
+  const el = $('treffer');
+  if (erg.leer) {
+    el.className = "treffer";
+    el.innerHTML = `<div class="leer">Keine Vorlagen vorhanden. Erst im Modus
+      „Vorlagen aufnehmen“ ein paar Gebärden aufnehmen.</div>`;
+    return;
+  }
+  if (erg.kein) {
+    el.className = "treffer";
+    el.innerHTML = `<div class="leer">Kein Körper erkannt. Beide Schultern
+      müssen im Bild sein — sie sind der Bezugspunkt für die Normalisierung.
+      ${$('usePose').checked ? "" :
+        "<br><b>Außerdem ist „Körperpunkte mitaufnehmen“ ausgeschaltet.</b>"}
+      </div>`;
+    return;
+  }
+
+  const b = erg.beste;
+  const p = prozent(b[0].d);
+  const klasse = p < 60 ? "nix" : (p < 75 ? "schwach" : "gut");
+  const rest = b.slice(1, 3).map((t, i) =>
+    `${i + 2}. Platz: ${t.glosse} &nbsp;<b>${prozent(t.d).toFixed(0)} %</b>`
+  ).join("<br>");
+
+  el.className = "treffer " + klasse;
+  el.innerHTML = (p < 60
+      ? `<div class="wort">Nicht erkannt</div>
+         <div class="proz">bester Treffer ${b[0].glosse} · ${p.toFixed(0)} %</div>`
+      : `<div class="wort">${b[0].glosse}</div>
+         <div class="proz">${p.toFixed(0)} %</div>`)
+    + `<div class="rest">${rest || "keine weitere Vorlage zum Vergleichen"}
+       <br><span style="font-size:12px">Abstand ${b[0].d.toFixed(3)}
+       Schulterbreiten je Wert</span></div>`;
+}
+
+// --- Empfindlichkeit aus den Vorlagen messen ------------------------------
+// Der Abstand ist eine Zahl ohne natuerliche Obergrenze; wo "aehnlich"
+// aufhoert, haengt davon ab, wie verschieden die Gebaerden im Bestand sind.
+// Statt das zu raten: alle Vorlagenpaare durchrechnen und ansehen, wie weit
+// Paare derselben Glosse auseinanderliegen und wie weit Paare verschiedener.
+function vorlagenAbstaende() {
+  const innen = [], aussen = [];
+  for (let i = 0; i < vorlagen.length; i++) {
+    for (let j = i + 1; j < vorlagen.length; j++) {
+      const d = abstand(vorlagen[i].seq, vorlagen[j].seq);
+      (vorlagen[i].glosse === vorlagen[j].glosse ? innen : aussen).push(d);
+    }
+  }
+  const mittel = a => a.length ? a.reduce((s, x) => s + x, 0) / a.length : null;
+  return { innen: mittel(innen), aussen: mittel(aussen),
+           nInnen: innen.length, nAussen: aussen.length };
+}
+
+function kalibInfo() {
+  const a = vorlagenAbstaende();
+  const el = $('kalibInfo');
+  if (a.innen === null && a.aussen === null) { el.innerHTML = ""; return a; }
+  const z = v => v === null ? "–" : v.toFixed(3);
+  el.innerHTML =
+    `<div class="zeile"><span>gleiche Glosse</span><b>${z(a.innen)}</b></div>
+     <div class="zeile"><span>andere Glosse</span><b>${z(a.aussen)}</b></div>`;
+  return a;
+}
+
+$('kalib').addEventListener('click', () => {
+  const a = kalibInfo();
+  if (a.innen === null || a.aussen === null) {
+    alert("Dafür braucht es von mindestens zwei Glossen je zwei Vorlagen.\n"
+      + "Dann ist messbar, wie weit dieselbe Gebärde streut und wie weit "
+      + "verschiedene auseinanderliegen.");
+    return;
+  }
+  if (a.aussen <= a.innen) {
+    alert("Vorlagen derselben Glosse liegen im Schnitt nicht näher beieinander "
+      + "als verschiedene Glossen.\n\nSo lässt sich keine Grenze ziehen. "
+      + "Meist heißt das: die Gebärden wurden sehr unterschiedlich ausgeführt, "
+      + "oder zwei Glossen sehen sich zu ähnlich.");
+    return;
+  }
+  // Grenze genau zwischen beide Mittelwerte legen und die Empfindlichkeit so
+  // waehlen, dass dort die 60 % aus der Vorgabe liegen
+  const mitte = (a.innen + a.aussen) / 2;
+  const skala = mitte / Math.log(100 / 60);
+  $('empf').value = skala.toFixed(3);
+  if (letzteErkennung) zeigeTreffer(letzteErkennung);
+  melde("✓", `Empfindlichkeit auf ${skala.toFixed(3)} gesetzt`);
+  setTimeout(versteck, 1600);
+});
+
+// --- Vorlagenliste --------------------------------------------------------
+function vorlagenRender() {
+  const proGlosse = {};
+  vorlagen.forEach(v => { proGlosse[v.glosse] = (proGlosse[v.glosse] || 0) + 1; });
+
+  $('vorlChips').innerHTML = Object.keys(proGlosse).sort()
+    .map(g => `<span class="chip">${g} <b>${proGlosse[g]}</b></span>`).join("");
+
+  $('vorlListe').innerHTML = vorlagen.map((v, i) =>
+    `<tr><td><b>${v.glosse}</b></td><td>${v.nr}</td>
+     <td>${new Date(v.datum).toLocaleDateString('de-AT')}</td>
+     <td class="vdel" data-i="${i}">×</td></tr>`).join("");
+
+  $('vorlLeer').style.display = vorlagen.length ? "none" : "block";
+
+  const bytes = new Blob([JSON.stringify(vorlagen)]).size;
+  $('vorlSpeicher').textContent = mb(bytes)
+    + ` · ${vorlagen.length} Vorlage${vorlagen.length === 1 ? "" : "n"}`;
+  // localStorage ist je nach Browser bei etwa 5 MB zu Ende
+  const eng = bytes > 3.5 * 1048576;
+  $('vorlSpeicher').className = eng ? "langsam" : "";
+  if (!eng) $('vorlWarn').innerHTML = "";
+  else $('vorlWarn').innerHTML = `<div class="warnbox">
+    <b>Über 3,5 MB belegt.</b> Der Browser erlaubt etwa 5 MB. Jetzt als JSON
+    exportieren, damit nichts verloren geht.</div>`;
+
+  kalibInfo();
+}
+
+$('vorlListe').addEventListener('click', e => {
+  if (!e.target.classList.contains('vdel')) return;
+  const i = +e.target.dataset.i;
+  if (!confirm(`Vorlage ${vorlagen[i].glosse} ${vorlagen[i].nr} löschen?`)) return;
+  vorlagen.splice(i, 1);
+  vorlagenSichern();
+  vorlagenRender();
+});
+
+$('vorlClear').addEventListener('click', () => {
+  if (!vorlagen.length) return;
+  if (!confirm(`Wirklich alle ${vorlagen.length} Vorlagen löschen?`)) return;
+  vorlagen = [];
+  vorlagenSichern();
+  vorlagenRender();
+});
+
+$('vorlExport').addEventListener('click', () => {
+  if (!vorlagen.length) return;
+  const daten = {
+    erzeugt: new Date().toISOString(),
+    format: { seq_frames: SEQ_FRAMES, werte_je_frame: DIM,
+              pose_punkte: POSE_VERGLEICH, gesicht: false,
+              normalisierung: "Handpunkte relativ zum Handgelenk, "
+                + "Handgelenk und Körperpunkte relativ zur Schultermitte, "
+                + "alles geteilt durch die Schulterbreite" },
+    vorlagen
+  };
+  lade(JSON.stringify(daten, null, 1), `oegs_vorlagen_${heute()}.json`, "json");
+});
+
+// --- Moduswahl ------------------------------------------------------------
+let modus = "vorlage";          // "vorlage" oder "erkennen"
+let letzteErkennung = null;     // fuer die Neubewertung bei anderer Empfindlichkeit
+
+function setzeModus(m) {
+  if (recording) return;
+  modus = m;
+  const erk = m === "erkennen";
+  $('modusVorlage').classList.toggle('aktiv', !erk);
+  $('modusErkennen').classList.toggle('aktiv', erk);
+  $('glosseFeld').style.display = erk ? "none" : "block";
+  $('trefferPanel').style.display = erk ? "block" : "none";
+  $('rec').textContent = erk ? "Gebärde erkennen" : "Aufnahme starten";
+  $('modusHint').innerHTML = erk
+    ? `Leertaste startet ebenfalls. Die Aufnahme wird mit allen Vorlagen
+       verglichen und <b>nicht</b> gespeichert — weder als Vorlage noch für
+       die CSV.`
+    : `Leertaste startet ebenfalls. Aufgenommen wird nach <b>Zeit</b>, nicht
+       nach Frameanzahl — wie viele Frames dabei anfallen, hängt vom Rechner
+       ab und wird mitgeschrieben.`;
+}
+$('modusVorlage').addEventListener('click', () => setzeModus("vorlage"));
+$('modusErkennen').addEventListener('click', () => setzeModus("erkennen"));
+// Beim Ändern der Empfindlichkeit das letzte Ergebnis neu bewerten,
+// damit man die Wirkung sofort sieht, ohne neu gebärden zu müssen
+$('empf').addEventListener('change', () => {
+  if (letzteErkennung) zeigeTreffer(letzteErkennung);
+});
+
+vorlagenLaden();
+vorlagenRender();
+
+// =========================================================================
+// VIDEOIMPORT
+//
+// Statt live vor der Kamera: fertige Videodateien einlesen und daraus
+// dasselbe erzeugen wie aus einer Live-Aufnahme - Listeneintrag, CSV-Zeilen,
+// Tensor und Vorlage. Der Live-Modus bleibt davon unberuehrt.
+//
+// Jedes Video enthaelt genau eine Gebaerde und wird vollstaendig verwendet.
+// Abgetastet wird mit fester Rate, danach laufen dieselben Umrechnungen wie
+// bei einer Live-Aufnahme.
+// =========================================================================
+const impVid = $('impVid');
+const MAX_BILDER = 150;         // Obergrenze je Video, schuetzt vor langen Clips
+let abbrechen = false;
+
+// Glosse aus dem Dateinamen. Unsere Dateien heissen name_NNN.mp4, der
+// letzte Teil ist die laufende Nummer:
+//   anleitung_001.mp4      -> ANLEITUNG
+//   prinz-charles_002.mp4  -> PRINZ-CHARLES
+//   06-15_002.mp4          -> 06-15
+// Abgeschnitten wird nur, wenn hinter dem letzten Unterstrich wirklich eine
+// reine Zahl steht. Sonst bleibt der ganze Name stehen, damit aus
+// GUTEN_MORGEN nicht GUTEN wird.
+function glosseAusName(name) {
+  const ohneEndung = name.replace(/\.[^.]+$/, "").trim();
+  const strich = ohneEndung.lastIndexOf("_");
+  if (strich > 0 && /^\d+$/.test(ohneEndung.slice(strich + 1)))
+    return ohneEndung.slice(0, strich).toUpperCase();
+  return ohneEndung.toUpperCase();
+}
+
+function warteAufEreignis(el, name, zeit = 15000) {
+  return new Promise((gut, schlecht) => {
+    const uhr = setTimeout(() => { weg(); schlecht(new Error("Zeitüberschreitung")); }, zeit);
+    const fertig = () => { weg(); gut(); };
+    const kaputt = () => { weg(); schlecht(new Error("Datei nicht lesbar")); };
+    const weg = () => {
+      clearTimeout(uhr);
+      el.removeEventListener(name, fertig);
+      el.removeEventListener('error', kaputt);
+    };
+    el.addEventListener(name, fertig);
+    el.addEventListener('error', kaputt);
+  });
+}
+
+const naechstesBild = () => new Promise(r => requestAnimationFrame(() => r()));
+
+// Auf eine Position springen und warten, bis das Bild wirklich steht.
+// Steht das Video schon dort, kommt kein 'seeked' mehr - ohne diese Abfrage
+// haengt gleich der erste Frame bei Position 0 in der Zeitueberschreitung.
+async function springe(v, sekunden) {
+  if (Math.abs(v.currentTime - sekunden) > 1e-4) {
+    const warte = warteAufEreignis(v, 'seeked');
+    v.currentTime = sekunden;
+    await warte;
+  }
+  await naechstesBild();        // ein Bild Puffer, sonst liest MediaPipe das alte
+}
+
+// Ein Video abtasten -> { frames, stempel, mitHand }
+async function videoAuslesen(datei, melden) {
+  const url = URL.createObjectURL(datei);
+  try {
+    const warte = warteAufEreignis(impVid, 'loadeddata');
+    impVid.src = url;
+    impVid.load();
+    await warte;
+
+    const dauer = impVid.duration;
+    if (!isFinite(dauer) || dauer <= 0) throw new Error("Dauer unbekannt");
+    if (!impVid.videoWidth) throw new Error("Kein Bild im Video");
+
+    const rate = Math.min(60, Math.max(5, +$('abtast').value || 30));
+    const anzahl = Math.max(2, Math.min(MAX_BILDER, Math.round(dauer * rate)));
+    const schritt = dauer / (anzahl - 1);
+
+    const faceAn = faceLm && $('useFace').checked;
+    const frames = [], stempel = [];
+    let mitHand = 0;
+
+    for (let i = 0; i < anzahl; i++) {
+      if (abbrechen) throw new Error("abgebrochen");
+      const t = Math.min(dauer - 1e-3, i * schritt);
+      await springe(impVid, t);
+
+      // Zeitstempel im Takt der Abtastung weiterdrehen, nicht in
+      // Einerschritten - das Modell glaettet anhand der Abstaende
+      const mts = monoTs(letzterTs + Math.max(1, Math.round(schritt * 1000)));
+      const hRes = handLm.detectForVideo(impVid, mts);
+      const pRes = ($('usePose').checked && poseLm)
+        ? poseLm.detectForVideo(impVid, mts) : null;
+      const fRes = faceAn ? faceLm.detectForVideo(impVid, mts) : null;
+
+      // Gleiche Einsortierung nach handedness wie im Live-Betrieb, damit die
+      // CSV-Spalten bei Import und Live dieselbe Bedeutung haben
+      const haende = [null, null];
+      if (hRes.landmarks) {
+        hRes.landmarks.forEach((lm, k) => {
+          const seite = hRes.handedness?.[k]?.[0]?.categoryName || "Right";
+          const slot = seite === "Left" ? 0 : 1;
+          if (!haende[slot]) haende[slot] = lm; else haende[1 - slot] = lm;
+        });
+      }
+      if (haende[0] || haende[1]) mitHand++;
+
+      frames.push(flach(haende, pRes?.landmarks?.[0] || null,
+                        fRes?.faceLandmarks?.[0] || null));
+      stempel.push(t * 1000);     // t_ms = Position im Video
+
+      if (i % 5 === 0) melden((i + 1) / anzahl);
+    }
+    melden(1);
+    return { frames, stempel, mitHand };
+  } finally {
+    URL.revokeObjectURL(url);
+    impVid.removeAttribute('src');
+    impVid.load();
+  }
+}
+
+// --- Fortschrittsanzeige --------------------------------------------------
+function zeigeFortschritt(nr, gesamt, name, anteil) {
+  const voll = Math.round(anteil * 10);
+  $('importZeile').innerHTML = `<b>Video ${nr} von ${gesamt}</b>` +
+    `&nbsp;&nbsp;[${"#".repeat(voll)}${"-".repeat(10 - voll)}]&nbsp;` +
+    `${Math.round(anteil * 100)} %`;
+  $('importDatei').textContent = name;
+  $('importBalken').style.width = ((nr - 1 + anteil) / gesamt * 100) + "%";
+}
+
+// --- Stapelverarbeitung ---------------------------------------------------
+async function importiere(dateien) {
+  if (batchLaeuft || !dateien.length) return;
+  if (!handLm) { alert("Die Modelle sind noch nicht geladen."); return; }
+
+  // Bei fremdem Material ist die Namensnennung Pflicht. Leeres Feld ist bei
+  // einem Stapel von 43 Videos fast immer ein Versehen, deshalb einmal fragen.
+  const lizenz = $('lizenz').value.trim();
+  if (!lizenz && !confirm(
+      "Das Feld „Lizenz / Quellenangabe“ ist leer.\n\n"
+      + "Bei fremdem Material (CC BY-SA) ist die Namensnennung Pflicht und "
+      + "gehört in die Daten, nicht nur in den Ordnernamen.\n\n"
+      + "Trotzdem importieren?")) {
+    $('lizenz').focus();
+    return;
+  }
+
+  batchLaeuft = true;
+  abbrechen = false;
+  $('importLauf').style.display = "block";
+  $('importErgebnis').innerHTML = "";
+  $('rec').disabled = true;
+
+  const fertig = [], weg = [];
+  for (let i = 0; i < dateien.length; i++) {
+    const datei = dateien[i];
+    const glosse = glosseAusName(datei.name);
+    zeigeFortschritt(i + 1, dateien.length, datei.name, 0);
+
+    if (!glosse) { weg.push({ name: datei.name, grund: "kein Name vor der Endung" }); continue; }
+
+    try {
+      const { frames, stempel: st, mitHand } =
+        await videoAuslesen(datei, a => zeigeFortschritt(i + 1, dateien.length, datei.name, a));
+
+      if (!mitHand) { weg.push({ name: datei.name, grund: "keine Hände gefunden" }); continue; }
+
+      const n = st.length;
+      const dauer = n > 1 ? st[n - 1] / 1000 : 0;
+      const fps = dauer > 0 ? (n - 1) / dauer : 0;
+      zaehler[glosse] = (zaehler[glosse] || 0) + 1;
+      aufnahmen.push({ glosse, nr: zaehler[glosse], frames, stempel: st,
+                       dauer, fps, quelle: datei.name, lizenz });
+
+      // Vorlage nur, wenn ein Koerperbezug da ist - ohne Schultern gibt es
+      // keine Normalisierung. Die Rohdaten bleiben trotzdem in der CSV.
+      const seq = aufFesteLaenge(frames, st);
+      if (seq) vorlageAnlegen(glosse, zaehler[glosse], seq, dauer, fps, false,
+                              datei.name, lizenz);
+      else weg.push({ name: datei.name, grund: "kein Körper erkannt — in der CSV, aber keine Vorlage", halb: true });
+
+      fertig.push({ name: datei.name, glosse, frames: n, hand: mitHand });
+    } catch (err) {
+      if (err.message === "abgebrochen") break;
+      weg.push({ name: datei.name, grund: err.message || "nicht lesbar" });
+    }
+  }
+
+  vorlagenSichern();
+  vorlagenRender();
+  render();
+
+  batchLaeuft = false;
+  $('importLauf').style.display = "none";
+  $('rec').disabled = false;
+  zeigeImportErgebnis(fertig, weg, abbrechen, dateien.length);
+}
+
+function zeigeImportErgebnis(fertig, weg, gestoppt, gesamt) {
+  const echteFehler = weg.filter(w => !w.halb);
+  const teils = weg.filter(w => w.halb);
+  const kopf = gestoppt
+    ? `<b>Abgebrochen.</b> ${fertig.length} von ${gesamt} Videos verarbeitet.`
+    : `<b>${fertig.length} von ${gesamt} Videos übernommen.</b>`;
+
+  let html = `<div class="warnbox" style="${echteFehler.length ? "" :
+    "border-color:var(--ok);background:#13211c;color:#9ae6c4"}">${kopf}` +
+    (echteFehler.length ? ` ${echteFehler.length} übersprungen.` : "") +
+    (teils.length ? ` ${teils.length} ohne Vorlage.` : "") + `</div>`;
+
+  // Erkannte Glossen mit Anzahl. Alphabetisch, damit ein Tippfehler direkt
+  // neben der richtigen Schreibweise auffaellt.
+  const proGlosse = {};
+  fertig.forEach(f => { proGlosse[f.glosse] = (proGlosse[f.glosse] || 0) + 1; });
+  const namen = Object.keys(proGlosse).sort((a, b) => a.localeCompare(b, 'de'));
+  if (namen.length) {
+    html += `<div class="hint" style="margin-top:10px">
+      <b>${namen.length} Glosse${namen.length === 1 ? "" : "n"} erkannt</b>
+      — Schreibweise prüfen:</div>
+      <div class="chips" style="margin-top:8px">` +
+      namen.map(g => `<span class="chip">${g} <b>${proGlosse[g]}</b></span>`).join("") +
+      `</div>`;
+  }
+
+  if (weg.length) {
+    html += `<div class="uebersprungen">` + weg.map(w =>
+      `<div><b>${w.name}</b><br>${w.grund}</div>`).join("") + `</div>`;
+  }
+  $('importErgebnis').innerHTML = html;
+
+  console.group(`Videoimport — ${fertig.length} von ${gesamt} übernommen`);
+  fertig.forEach(f => console.log(
+    `OK        ${f.name}  →  ${f.glosse}, ${f.frames} Bilder, ${f.hand} mit Hand`));
+  weg.forEach(w => console.warn(`ÜBERSPRUNGEN  ${w.name}: ${w.grund}`));
+  console.log("Erkannte Glossen:");
+  console.table(namen.map(g => ({ Glosse: g, Anzahl: proGlosse[g] })));
+  console.groupEnd();
+}
+
+// --- Auswahl und Drag-and-Drop -------------------------------------------
+const nurVideos = liste => [...liste].filter(f =>
+  f.type.startsWith("video/") || /\.(mp4|webm|mov|m4v|avi|mkv|ogv)$/i.test(f.name));
+
+$('ablage').addEventListener('click', () => { if (!batchLaeuft) $('dateien').click(); });
+$('dateien').addEventListener('change', e => {
+  importiere(nurVideos(e.target.files));
+  e.target.value = "";          // dieselbe Datei soll erneut waehlbar sein
+});
+$('importStop').addEventListener('click', () => { abbrechen = true; });
+
+// Ablage reagiert, Rest des Fensters schluckt versehentliche Drops
+for (const ev of ['dragenter', 'dragover']) {
+  $('ablage').addEventListener(ev, e => {
+    e.preventDefault(); if (!batchLaeuft) $('ablage').classList.add('drueber');
+  });
+}
+for (const ev of ['dragleave', 'drop']) {
+  $('ablage').addEventListener(ev, () => $('ablage').classList.remove('drueber'));
+}
+$('ablage').addEventListener('drop', e => {
+  e.preventDefault();
+  const v = nurVideos(e.dataTransfer.files);
+  if (!v.length) {
+    $('importErgebnis').innerHTML =
+      `<div class="warnbox">Keine Videodateien dabei.</div>`;
+    return;
+  }
+  importiere(v);
+});
+// Verhindert, dass der Browser ein danebengelegtes Video einfach abspielt
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => e.preventDefault());
+
+$('rec').addEventListener('click', starte);
+document.addEventListener('keydown', e => {
+  if (e.code === "Space" && document.activeElement.tagName !== "INPUT") {
+    e.preventDefault(); starte();
+  }
+});
+
+init().catch(err => {
+  // Haeufige Ursachen verstaendlich benennen
+  let text = "Fehler: " + err.message;
+  if (location.protocol === "file:")
+    text = "Bitte über start_tool.bat starten, nicht per Doppelklick auf die HTML-Datei";
+  else if (err.name === "NotAllowedError")
+    text = "Kamerazugriff wurde abgelehnt. Im Browser erlauben und Seite neu laden";
+  else if (err.name === "NotFoundError")
+    text = "Keine Kamera gefunden";
+  else if (err.name === "NotReadableError")
+    text = "Kamera ist belegt. Andere Programme (Teams, Zoom …) schließen";
+  melde("!", text);
+  console.error(err);
+});
+</script>
+</body>
+</html>
